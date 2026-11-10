@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf'
 import { autoTable } from 'jspdf-autotable'
 import { supabase } from './supabase'
 
-type Product = {
+export type Product = {
   id: string
   name: string
   category_id: string | null
@@ -14,12 +14,12 @@ type Product = {
   safety_notes: string | null
 }
 
-type Lookup = {
+export type Lookup = {
   id: string
   name: string
 }
 
-type Variant = {
+export type Variant = {
   id: string
   product_id: string
   reference: string
@@ -36,7 +36,7 @@ type ProductImage = {
   is_primary: boolean
 }
 
-type Company = {
+export type Company = {
   name: string | null
   description: string | null
   address: string | null
@@ -81,11 +81,7 @@ function clean(value: string): string {
     .replace(/…/g, '...')
 }
 
-async function fetchRows<T>(
-  table: string,
-  columns: string,
-  activeOnly = false,
-): Promise<T[]> {
+async function fetchRows<T>(table: string, columns: string, activeOnly = false): Promise<T[]> {
   const rows: T[] = []
   const batchSize = 500
   let offset = 0
@@ -123,13 +119,8 @@ async function fetchRows<T>(
 
 // Convertit aussi les images WebP en JPEG pour le PDF.
 // La taille est réduite pour limiter le poids du catalogue.
-async function loadPdfImage(
-  bucket: string,
-  path: string,
-): Promise<PdfImage> {
-  const { data, error } = await supabase.storage
-    .from(bucket)
-    .download(path)
+async function loadPdfImage(bucket: string, path: string, client = supabase): Promise<PdfImage> {
+  const { data, error } = await client.storage.from(bucket).download(path)
 
   if (error) throw error
   if (!data) throw new Error('Image introuvable.')
@@ -149,10 +140,7 @@ async function loadPdfImage(
       throw new Error('Dimensions de l’image invalides.')
     }
 
-    const scale = Math.min(
-      1,
-      1400 / Math.max(image.naturalWidth, image.naturalHeight),
-    )
+    const scale = Math.min(1, 1400 / Math.max(image.naturalWidth, image.naturalHeight))
 
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
@@ -183,10 +171,7 @@ function placeImage(
   boxWidth: number,
   boxHeight: number,
 ) {
-  const scale = Math.min(
-    boxWidth / image.width,
-    boxHeight / image.height,
-  )
+  const scale = Math.min(boxWidth / image.width, boxHeight / image.height)
 
   const width = image.width * scale
   const height = image.height * scale
@@ -201,24 +186,14 @@ function placeImage(
   )
 }
 
-export async function exportCatalogue(
-  options: CatalogueOptions,
-): Promise<CatalogueResult> {
+export async function exportCatalogue(options: CatalogueOptions): Promise<CatalogueResult> {
   const progress = (text: string) => options.onProgress?.(text)
-  const warnings: string[] = []
 
   progress('Chargement des informations commerciales…')
 
   // Seuls les champs utiles au catalogue sont demandés :
   // aucune note interne ni aucun prix d’achat.
-  const [
-    companyResponse,
-    products,
-    categories,
-    brands,
-    variants,
-    images,
-  ] = await Promise.all([
+  const [companyResponse, products, categories, brands, variants, images] = await Promise.all([
     supabase
       .from('company_settings')
       .select(
@@ -243,10 +218,7 @@ export async function exportCatalogue(
       true,
     ),
 
-    fetchRows<ProductImage>(
-      'product_images',
-      'id, product_id, storage_path, is_primary',
-    ),
+    fetchRows<ProductImage>('product_images', 'id, product_id, storage_path, is_primary'),
   ])
 
   if (companyResponse.error) throw companyResponse.error
@@ -254,13 +226,32 @@ export async function exportCatalogue(
     throw new Error('Les coordonnées de l’entreprise sont introuvables.')
   }
 
+  return renderCatalogue(
+    { company: companyResponse.data as Company, products, categories, brands, variants, images },
+    options,
+  )
+}
+
+export async function renderCatalogue(
+  data: {
+    company: Company
+    products: Product[]
+    categories: Lookup[]
+    brands: Lookup[]
+    variants: Variant[]
+    images: ProductImage[]
+  },
+  options: CatalogueOptions,
+  imageClient = supabase,
+): Promise<CatalogueResult> {
+  const { company, categories, brands, variants, images } = data
+  const products = [...data.products]
+  const progress = (text: string) => options.onProgress?.(text)
+  const warnings: string[] = []
   if (products.length === 0) {
-    throw new Error(
-      'Aucun produit actif à exporter. Passez au moins une fiche au statut Actif.',
-    )
+    throw new Error('Aucun produit actif à exporter.')
   }
 
-  const company = companyResponse.data as Company
   const companyName = company.name?.trim() || 'SIME'
   const categoryMap = new Map(categories.map((item) => [item.id, item.name]))
   const brandMap = new Map(brands.map((item) => [item.id, item.name]))
@@ -326,11 +317,7 @@ export async function exportCatalogue(
     if (y + height > bottomLimit) newPage()
   }
 
-  function writeText(
-    text: string,
-    size = 10,
-    bold = false,
-  ) {
+  function writeText(text: string, size = 10, bold = false) {
     doc.setFont('helvetica', bold ? 'bold' : 'normal')
     doc.setFontSize(size)
     doc.setTextColor(30, 48, 66)
@@ -339,10 +326,7 @@ export async function exportCatalogue(
     const paragraphs = clean(text).split(/\r?\n/)
 
     for (const paragraph of paragraphs) {
-      const lines = doc.splitTextToSize(
-        paragraph || ' ',
-        contentWidth,
-      ) as string[]
+      const lines = doc.splitTextToSize(paragraph || ' ', contentWidth) as string[]
 
       for (const line of lines) {
         ensureSpace(lineHeight)
@@ -378,7 +362,7 @@ export async function exportCatalogue(
   // Couverture.
   if (company.logo_path) {
     try {
-      const logo = await loadPdfImage('company-assets', company.logo_path)
+      const logo = await loadPdfImage('company-assets', company.logo_path, imageClient)
       placeImage(doc, logo, margin, 22, 65, 25)
       y = 62
     } catch {
@@ -393,10 +377,7 @@ export async function exportCatalogue(
   if (company.description) writeText(company.description, 11)
 
   writeText(`${products.length} fiche(s) produit`, 11)
-  writeText(
-    `Édition du ${new Date().toLocaleDateString('fr-FR')}`,
-    10,
-  )
+  writeText(`Édition du ${new Date().toLocaleDateString('fr-FR')}`, 10)
 
   y += 10
 
@@ -429,9 +410,7 @@ export async function exportCatalogue(
     writeText(categoryName(product).toLocaleUpperCase('fr'), 10, true)
     writeText(product.name, 20, true)
 
-    const brand = product.brand_id
-      ? brandMap.get(product.brand_id)
-      : null
+    const brand = product.brand_id ? brandMap.get(product.brand_id) : null
 
     if (brand) writeText(`Marque : ${brand}`, 10)
 
@@ -441,33 +420,20 @@ export async function exportCatalogue(
 
     if (photo) {
       try {
-        const image = await loadPdfImage(
-          'product-images',
-          photo.storage_path,
-        )
+        const image = await loadPdfImage('product-images', photo.storage_path, imageClient)
 
         placeImage(doc, image, margin, y, contentWidth, 70)
       } catch {
         warnings.push(`Photo non chargée : ${product.name}.`)
         doc.setFontSize(10)
         doc.setTextColor(100, 110, 120)
-        doc.text(
-          'Photo indisponible',
-          pageWidth / 2,
-          y + 35,
-          { align: 'center' },
-        )
+        doc.text('Photo indisponible', pageWidth / 2, y + 35, { align: 'center' })
       }
     } else {
       warnings.push(`Aucune photo : ${product.name}.`)
       doc.setFontSize(10)
       doc.setTextColor(100, 110, 120)
-      doc.text(
-        'Photo non renseignée',
-        pageWidth / 2,
-        y + 35,
-        { align: 'center' },
-      )
+      doc.text('Photo non renseignée', pageWidth / 2, y + 35, { align: 'center' })
     }
 
     y += 78
@@ -480,9 +446,7 @@ export async function exportCatalogue(
 
     const productVariants = variantsByProduct.get(product.id) || []
 
-    productVariants.sort((a, b) =>
-      a.reference.localeCompare(b.reference, 'fr'),
-    )
+    productVariants.sort((a, b) => a.reference.localeCompare(b.reference, 'fr'))
 
     if (productVariants.length > 0) {
       ensureSpace(32)
@@ -503,8 +467,7 @@ export async function exportCatalogue(
 
         if (options.showPrices) {
           row.push(
-            variant.old_price === null ||
-              variant.old_price === undefined
+            variant.old_price === null || variant.old_price === undefined
               ? '-'
               : formatPrice(variant.old_price),
             formatPrice(variant.current_price),
@@ -544,10 +507,7 @@ export async function exportCatalogue(
 
       y = (doc.lastAutoTable?.finalY || y) + 8
     } else {
-      writeText(
-        'Formats de vente : contactez-nous pour plus d’informations.',
-        9,
-      )
+      writeText('Formats de vente : contactez-nous pour plus d’informations.', 9)
     }
 
     // Laisse au navigateur le temps de mettre à jour la progression.
@@ -569,18 +529,10 @@ export async function exportCatalogue(
     doc.setFontSize(8)
     doc.setTextColor(90, 105, 120)
 
-    const footerName = doc.splitTextToSize(
-      clean(companyName),
-      120,
-    ) as string[]
+    const footerName = doc.splitTextToSize(clean(companyName), 120) as string[]
 
     doc.text(footerName[0] || 'Catalogue', margin, 286)
-    doc.text(
-      `${pageNumber} / ${pageCount}`,
-      pageWidth - margin,
-      286,
-      { align: 'right' },
-    )
+    doc.text(`${pageNumber} / ${pageCount}`, pageWidth - margin, 286, { align: 'right' })
   }
 
   const date = new Date()

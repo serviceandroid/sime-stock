@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { supabase } from './lib/supabase'
 import DashboardView from './components/DashboardView.vue'
 
@@ -9,6 +10,7 @@ type Profile = {
   is_active: boolean
 }
 
+const route = useRoute()
 const email = ref('')
 const password = ref('')
 const profile = ref<Profile | null>(null)
@@ -29,14 +31,9 @@ async function loadProfile(userId: string) {
     throw new Error(`Lecture du profil impossible : ${error.message}`)
   }
 
-  if (
-    !data?.is_active ||
-    !['owner', 'manager'].includes(data.role)
-  ) {
+  if (!data?.is_active || !['owner', 'manager'].includes(data.role)) {
     await supabase.auth.signOut({ scope: 'local' })
-    throw new Error(
-      'Ce compte ne dispose pas d’un accès actif. Contactez l’administrateur.',
-    )
+    throw new Error('Ce compte ne dispose pas d’un accès actif. Contactez l’administrateur.')
   }
 
   profile.value = data as Profile
@@ -70,9 +67,7 @@ async function login() {
     await loadProfile(data.user.id)
   } catch (error) {
     errorMessage.value =
-      error instanceof Error
-        ? error.message
-        : 'Une erreur est survenue. Réessayez.'
+      error instanceof Error ? error.message : 'Une erreur est survenue. Réessayez.'
   } finally {
     password.value = ''
     loading.value = false
@@ -98,8 +93,7 @@ async function logout() {
 
 onMounted(async () => {
   try {
-    const { data: sessionData, error: sessionError } =
-      await supabase.auth.getSession()
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
 
     if (sessionError) throw sessionError
 
@@ -111,9 +105,7 @@ onMounted(async () => {
   } catch (error) {
     profile.value = null
     errorMessage.value =
-      error instanceof Error
-        ? error.message
-        : 'Impossible de restaurer la connexion.'
+      error instanceof Error ? error.message : 'Impossible de restaurer la connexion.'
   } finally {
     initializing.value = false
   }
@@ -121,7 +113,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <template v-if="profile && !initializing">
+  <RouterView v-if="route.name === 'catalogue'" />
+
+  <template v-else-if="profile && !initializing">
     <DashboardView
       :full-name="profile.full_name"
       :role="profile.role"
@@ -139,15 +133,11 @@ onMounted(async () => {
       <div class="brand">SIME<span>TOGO</span></div>
       <p class="eyebrow">GESTION DE STOCK</p>
 
-      <p v-if="initializing" role="status">
-        Vérification de votre connexion…
-      </p>
+      <p v-if="initializing" role="status">Vérification de votre connexion…</p>
 
       <template v-else>
         <h1 id="page-title">Bienvenue</h1>
-        <p class="intro">
-          Connectez-vous à votre espace de gestion SIME.
-        </p>
+        <p class="intro">Connectez-vous à votre espace de gestion SIME.</p>
 
         <form @submit.prevent="login">
           <label for="email">Adresse email</label>
@@ -180,7 +170,10 @@ onMounted(async () => {
         {{ errorMessage }}
       </p>
 
-      <footer>Espace réservé à l’équipe SIME</footer>
+      <RouterLink class="catalogue-entry" to="/catalogue">
+        Voir le catalogue public <span aria-hidden="true">→</span>
+      </RouterLink>
+      <footer>La connexion est réservée à l’équipe SIME.</footer>
     </section>
   </main>
 </template>
@@ -208,9 +201,7 @@ input {
   display: grid;
   place-items: center;
   padding: 24px;
-  background:
-    radial-gradient(circle at top left, #dceaf5, transparent 55%),
-    #f3f6fa;
+  background: radial-gradient(circle at top left, #dceaf5, transparent 55%), #f3f6fa;
 }
 
 .auth-card {
@@ -302,6 +293,30 @@ button:hover:not(:disabled) {
 button:disabled {
   opacity: 0.65;
   cursor: wait;
+}
+
+.catalogue-entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  margin-top: 16px;
+  padding: 12px 16px;
+  border: 1px solid #b9c7d5;
+  border-radius: 10px;
+  background: #f5f9fd;
+  color: #173f65;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.catalogue-entry:hover {
+  background: #e8f1f8;
+}
+.catalogue-entry:focus-visible {
+  outline: 3px solid #89b9df;
+  outline-offset: 3px;
 }
 
 .account-details {

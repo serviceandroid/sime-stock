@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { exportCatalogue } from '../lib/exportCatalogue'
 
 const emit = defineEmits<{
   'busy-change': [value: boolean]
@@ -37,6 +36,7 @@ async function downloadCatalogue() {
   emit('busy-change', true)
 
   try {
+    const { exportCatalogue } = await import('../lib/exportCatalogue')
     const result = await exportCatalogue({
       showPrices: showPrices.value,
       onProgress: (text) => {
