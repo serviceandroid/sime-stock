@@ -14,6 +14,7 @@ const route = useRoute()
 const email = ref('')
 const password = ref('')
 const profile = ref<Profile | null>(null)
+const profileId = ref('')
 const loading = ref(false)
 const initializing = ref(true)
 const errorMessage = ref('')
@@ -37,6 +38,7 @@ async function loadProfile(userId: string) {
   }
 
   profile.value = data as Profile
+  profileId.value = userId
 }
 
 async function login() {
@@ -117,7 +119,9 @@ onMounted(async () => {
 
   <template v-else-if="profile && !initializing">
     <DashboardView
+      :key="profileId"
       :full-name="profile.full_name"
+      :profile-id="profileId"
       :role="profile.role"
       :signing-out="loading"
       @logout="logout"

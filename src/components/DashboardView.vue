@@ -12,6 +12,7 @@ const activePage = ref<'dashboard' | 'products' | 'admin' | 'proforma'>('dashboa
 
 defineProps<{
   fullName: string | null
+  profileId?: string
   role: 'owner' | 'manager'
   signingOut: boolean
 }>()
@@ -185,7 +186,7 @@ onMounted(() => {
 
     <main id="dashboard" class="content">
     <ProductsView v-if="activePage === 'products'" />
-    <ProformaView :sime-logo="logoUrl" v-else-if="activePage === 'proforma' && adminEnabled && role === 'owner'" />
+    <ProformaView :sime-logo="logoUrl" :history-scope="profileId" v-else-if="activePage === 'proforma' && adminEnabled && role === 'owner'" />
     <EntitiesView v-else-if="activePage === 'admin' && adminEnabled && !adminDemo && role === 'owner'" />
 
     <template v-else>

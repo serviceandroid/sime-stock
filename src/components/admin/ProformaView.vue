@@ -4,7 +4,11 @@ import { listEntities, emptyEntity, readLogo, type EntityDraft } from '../../lib
 import { defaultBrand, draftReference, newReferenceToken, iconLabels, iconPaths, resolveContactIcon, type DocumentBrand } from '../../lib/documentBrand'
 import { calculateProforma, money, newLine, newProforma, hasArticleImages, readArticleImage, type ProformaLine } from '../../lib/proforma'
 
-const props = defineProps<{ simeLogo?: string }>()
+import { loadHistory, persistHistory, saveSnapshot, statuses, type SavedProforma, type ProformaStatus } from '../../lib/proformaHistory'
+import { searchArticles, catalogueLine, cataloguePhoto, type CatalogueArticle } from '../../lib/proformaCatalogue'
+import type { Variant } from '../../lib/exportCatalogue'
+
+const props = defineProps<{ simeLogo?: string; historyScope?: string }>()
 const demo = import.meta.env.VITE_ADMIN_DEMO === 'true'
 const entities = ref<EntityDraft[]>([])
 const selected = ref('')
@@ -16,6 +20,79 @@ const logoBusy = ref(false)
 const imageBusy = ref(false)
 const showVisuals = computed(() => hasArticleImages(draft.value))
 const exporting = ref(false)
+const history = ref<SavedProforma[]>([])
+const historyOpen = ref(false)
+const historyReady = ref(false)
+const historyFilter = ref('')
+const historyStatus = ref('')
+const editingId = ref<string|null>(null)
+const status = ref<ProformaStatus>('Brouillon')
+const notice = ref('')
+const historyScope = props.historyScope || 'local-demo'
+let originalEntities: EntityDraft[] = []
+let originalBrands: Record<string,DocumentBrand> = {}
+const filteredHistory = computed(() => history.value.filter(r => (!historyStatus.value || r.status === historyStatus.value) && [r.entity.name,r.draft.customer,r.draft.reference,r.draft.title].join(' ').toLowerCase().includes(historyFilter.value.toLowerCase())))
+const catalogueOpen = ref(false)
+const catalogueBusy = ref(false)
+const catalogueSearch = ref('')
+const cataloguePage = ref(1)
+const catalogueTotal = ref(0)
+const catalogue = ref<CatalogueArticle[]>([])
+const catalogueError = ref('')
+async function findCatalogue(page=1) {
+  if(catalogueBusy.value) return
+  catalogueOpen.value=true; catalogueBusy.value=true; catalogueError.value=''
+  try { const result=await searchArticles(catalogueSearch.value,page); catalogue.value=result.articles; catalogueTotal.value=result.total; cataloguePage.value=page }
+  catch { catalogueError.value='Catalogue indisponible. La saisie manuelle reste possible.'; catalogue.value=[]; catalogueTotal.value=0 }
+  finally { catalogueBusy.value=false }
+}
+async function addCatalogue(article: CatalogueArticle, variant?: Variant) {
+  if(imageBusy.value || draft.value.lines.length>=100) return
+  const target=draft.value
+  const line=catalogueLine(article,variant)
+  imageBusy.value=true; catalogueError.value=''
+  try { if(article.image_path) line.image_data=await cataloguePhoto(article.image_path) }
+  catch { catalogueError.value='L’article est ajouté sans photo : le visuel est indisponible.' }
+  finally { imageBusy.value=false }
+  if(target!==draft.value) return
+  const last=target.lines[target.lines.length-1]
+  if(last && !last.description && !last.image_data && last.unitPrice===0 && last.quantity===1 && last.unit==='unité') target.lines.splice(target.lines.length-1,1,line)
+  else target.lines.push(line)
+  if(variant?.current_price==null) catalogueError.value+=' Prix absent du catalogue : renseignez-le manuellement.'
+}
+function storeDocument() {
+  if(!demo || !historyReady.value || !entity.value || imageBusy.value || logoBusy.value || exporting.value) return
+  error.value='';notice.value=''
+  try {
+    const previous=loadHistory(historyScope)
+    const record=saveSnapshot(previous,entity.value,brand.value,draft.value,status.value,editingId.value)
+    const next=[record,...previous.filter(r=>r.id!==record.id)]
+    persistHistory(historyScope,next)
+    history.value=next;editingId.value=record.id
+    automaticReference.value=false
+    notice.value='Pro forma enregistrée dans l’historique local de test.'
+  } catch(e) { error.value=e instanceof Error?e.message:'Enregistrement impossible.' }
+}
+function openDocument(record:SavedProforma) {
+  if(imageBusy.value||logoBusy.value||exporting.value) return
+  if(!window.confirm('Ouvrir cette pro forma ? Les modifications non enregistrées du document courant seront perdues.')) return
+  const copy=JSON.parse(JSON.stringify(record)) as SavedProforma
+  const index=entities.value.findIndex(e=>e.code===copy.entity.code)
+  if(index<0) {error.value='Entité indisponible.';return}
+  automaticReference.value=false; selected.value=copy.entity.code;entities.value[index]=copy.entity
+  brands.value[copy.entity.code]=copy.brand ?? defaultBrand(copy.entity.code)
+  logoTouched.add(copy.entity.code)
+  draft.value=copy.draft;editingId.value=copy.id;status.value=copy.status
+  historyOpen.value=false;error.value='';notice.value='Document ouvert.'
+}
+function startNew() {
+  if(imageBusy.value||logoBusy.value||exporting.value) return
+  if(!window.confirm('Créer une nouvelle pro forma ? Les modifications non enregistrées seront perdues.')) return
+  entities.value=JSON.parse(JSON.stringify(originalEntities));brands.value=JSON.parse(JSON.stringify(originalBrands));logoTouched.clear();useSimeLogo()
+  draft.value=newProforma();editingId.value=null;status.value='Brouillon';token.value=newReferenceToken();automaticReference.value=true
+  error.value='';notice.value='';historyOpen.value=false
+}
+
 const logoTouched = new Set<string>()
 const brands = ref<Record<string, DocumentBrand>>({})
 const brand = computed(() => brands.value[selected.value])
@@ -58,6 +135,11 @@ onMounted(async () => {
     }
     selected.value = entities.value[0]?.code ?? ''
     useSimeLogo()
+    originalEntities=JSON.parse(JSON.stringify(entities.value)); originalBrands=JSON.parse(JSON.stringify(brands.value))
+    if(demo) {
+      try { history.value=loadHistory(historyScope); historyReady.value=true }
+      catch { error.value='Historique local indisponible. Vous pouvez toujours exporter le PDF.' }
+    }
   } catch { error.value = 'Les entités sont indisponibles. Vérifiez la base de test.' }
   finally { loading.value = false }
 })
@@ -106,7 +188,22 @@ async function exportPdf() {
 <template>
   <section class="proforma">
     <header><p class="eyebrow">GESTION ADMINISTRATIVE</p><h1>Créer une pro forma</h1><p>Préparation et export de brouillons administratifs. Aucun paiement ni mouvement de stock.</p></header>
-    <p v-if="demo" class="demo" role="status">MODE DÉMONSTRATION — aucune lecture ou écriture administrative dans Supabase. Utilisez des données fictives.</p>
+    <p v-if="demo" class="demo" role="status">MODE DÉMONSTRATION — aucune écriture administrative dans Supabase. Historique local ; catalogue existant en lecture seule. Utilisez des clients fictifs.</p>
+    <div v-if="demo && historyReady" class="history-toolbar">
+      <button type="button" class="light compact" @click="historyOpen=!historyOpen">{{ historyOpen?'Fermer':'Historique local' }} ({{ history.length }})</button>
+      <button type="button" class="light compact" @click="startNew">+ Nouvelle pro forma</button>
+    </div>
+    <p v-if="notice" role="status" class="notice">{{ notice }}</p>
+    <section v-if="historyOpen" class="panel">
+      <h2>Historique des pro forma de test</h2>
+      <p class="hint">Enregistrées uniquement sur ce navigateur et ce compte. Aucun paiement, aucun mouvement de stock.</p>
+      <div class="fields"><label>Rechercher<input v-model="historyFilter" placeholder="Client, référence, entité…" /></label><label>Statut<select v-model="historyStatus"><option value="">Tous</option><option v-for="state in statuses" :key="state">{{state}}</option></select></label></div>
+      <p v-if="!filteredHistory.length">Aucun document correspondant.</p>
+      <div v-for="record in filteredHistory" :key="record.id" class="history-record">
+        <div><strong>{{ record.draft.reference }}</strong><p>{{ record.entity.name }} · {{ record.draft.customer }} · {{ record.draft.date }}</p><p>{{ record.status }} · {{ money(record.total) }}</p></div>
+        <button type="button" class="light compact" @click="openDocument(record)">Ouvrir</button>
+      </div>
+    </section>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="loading" role="status">Chargement des entités…</p>
     <p v-else-if="!entities.length">Aucune entité active disponible.</p>
@@ -114,13 +211,14 @@ async function exportPdf() {
     <div class="editor">
       <section class="panel fields">
         <h2 class="full">01 · Informations du document</h2>
-        <label>Entité<select v-model="selected" required><option v-for="e in entities" :key="e.code" :value="e.code">{{ e.name }}</option></select></label>
+        <label>Entité<select v-model="selected" :disabled="!!editingId" required><option v-for="e in entities" :key="e.code" :value="e.code">{{ e.name }}</option></select></label>
         <label>Titre de la prestation<input v-model="draft.title" required maxlength="180" placeholder="Ex. Entretien des locaux" /></label>
         <label>Client<textarea v-model="draft.customer" required maxlength="300" rows="2" /></label>
         <label>Date<input v-model="draft.date" type="date" required /></label>
-        <label>Référence du brouillon<input v-model="draft.reference" :readonly="automaticReference" maxlength="60" /></label>
-        <label class="check"><input v-model="automaticReference" type="checkbox" /> Générer automatiquement la référence</label>
-        <button v-if="automaticReference" type="button" class="light compact" @click="token = newReferenceToken()">Nouvelle référence</button>
+        <label v-if="demo && historyReady">Statut administratif<select v-model="status"><option v-for="state in statuses" :key="state">{{ state }}</option></select></label>
+        <label>Référence du brouillon<input v-model="draft.reference" :readonly="automaticReference || !!editingId" maxlength="60" /></label>
+        <label v-if="!editingId" class="check"><input v-model="automaticReference" type="checkbox" /> Générer automatiquement la référence</label>
+        <button v-if="automaticReference && !editingId" type="button" class="light compact" @click="token = newReferenceToken()">Nouvelle référence</button>
       </section>
       <section v-if="entity" class="panel branding">
         <div class="section-head"><h2>02 · Identité du document</h2><button type="button" class="light compact" :aria-expanded="brandingOpen" @click="brandingOpen = !brandingOpen">{{ brandingOpen ? 'Replier' : 'Personnaliser' }}</button></div>
@@ -143,6 +241,18 @@ async function exportPdf() {
       </section>
       <section class="panel">
         <h2>03 · Articles et prestations</h2>
+        <button type="button" class="light" @click="catalogueOpen ? catalogueOpen=false : findCatalogue()"> {{ catalogueOpen?'Fermer le catalogue':'Choisir depuis le catalogue SIME' }}</button>
+        <div v-if="catalogueOpen" class="catalogue-picker">
+          <p class="hint">Lecture seule du catalogue existant. Les prix restent modifiables. Aucune réservation de stock.</p>
+          <label>Recherche par nom<input v-model="catalogueSearch" @keydown.enter.prevent="findCatalogue()" /></label>
+          <button type="button" class="light compact" :disabled="catalogueBusy" @click="findCatalogue()">Rechercher</button>
+          <p v-if="catalogueBusy" role="status">Chargement…</p><p v-if="catalogueError" role="status">{{ catalogueError }}</p>
+          <div v-for="article in catalogue" :key="article.id" class="history-record">
+            <div><strong>{{ article.name }}</strong><div v-for="variant in article.variants" :key="variant.id" class="variant-choice"><span>{{ variant.label || variant.reference }} · {{ variant.current_price==null?'Prix à saisir':money(variant.current_price) }}</span><button type="button" class="light compact" :disabled="imageBusy || draft.lines.length>=100" @click="addCatalogue(article,variant)">Ajouter</button></div></div>
+            <button v-if="!article.variants.length" type="button" class="light compact" :disabled="imageBusy || draft.lines.length>=100" @click="addCatalogue(article)">Ajouter</button>
+          </div>
+          <div class="history-toolbar"><button type="button" class="light compact" :disabled="catalogueBusy || cataloguePage<=1" @click="findCatalogue(cataloguePage-1)">Précédent</button><span>{{ cataloguePage }} / {{ Math.max(1,Math.ceil(catalogueTotal/20)) }}</span><button type="button" class="light compact" :disabled="catalogueBusy || cataloguePage*20>=catalogueTotal" @click="findCatalogue(cataloguePage+1)">Suivant</button></div>
+        </div>
         <label class="check"><input v-model="draft.includeImages" type="checkbox" /> Inclure les visuels des articles dans le document</label>
         <div v-for="(line, i) in draft.lines" :key="i" class="line">
           <label>Désignation<input v-model="line.description" required maxlength="300" /></label>
@@ -191,7 +301,8 @@ async function exportPdf() {
           </div><p class="multiline">{{ entity.footer_text }}</p></footer>
       </section>
       <button type="submit" :disabled="!totals || logoBusy || imageBusy || exporting">{{ exporting ? 'Préparation…' : 'Télécharger le PDF brouillon' }}</button>
-      <p class="hint">Le brouillon et ses personnalisations ne sont pas conservés après fermeture.</p>
+      <button v-if="demo && historyReady" type="button" class="light" :disabled="!totals || logoBusy || imageBusy || exporting" @click="storeDocument">{{ editingId?'Enregistrer les modifications':'Enregistrer dans l’historique' }}</button>
+      <p class="hint">{{ demo ? 'Enregistrement facultatif sur cet appareil uniquement. Les documents de test ne sont pas synchronisés.' : 'Le brouillon et ses personnalisations ne sont pas conservés après fermeture.' }}</p>
     </aside>
     </form>
   </section>
@@ -232,4 +343,10 @@ dl { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0; font-size:1
 .contact-line svg { flex:none;width:7px;height:7px;margin-top:2px;color:var(--accent); }.foot-groups img { max-width:100%;max-height:35px;object-fit:contain;}
 .sime-paper { border-top:1px solid #dce4ec; border-bottom:1px solid #dce4ec; border-left:10px solid var(--accent); }
 .line-visual { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:5px; border:1px dashed #b9c7d5; border-radius:8px; padding:8px; } .line-visual img { width:56px; height:56px; object-fit:contain; } .line-visual label { flex:1; min-width:130px; } .visual-cell { width:55px; min-width:42px; } .visual-cell img { max-width:48px; max-height:48px; object-fit:contain; display:block; margin:auto; }
+.history-toolbar { display:flex;flex-wrap:wrap;align-items:center;gap:8px; }
+.history-record { display:flex; justify-content:space-between; align-items:center;gap:12px;border-bottom:1px solid #dce4ec;padding:10px 0;overflow-wrap:anywhere; }
+.history-record p {margin:3px 0;font-size:13px;color:#52657a;}
+.catalogue-picker {margin:12px 0;padding:12px;background:#f0f5f8;border-radius:8px;}
+.variant-choice {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:5px 0;font-size:13px;}
+.notice { color:#176658; background:#edf5f1;padding:10px;border-radius:8px; }
 </style>

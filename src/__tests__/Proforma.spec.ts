@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { calculateProforma, newProforma, validateProforma, hasArticleImages } from '../lib/proforma'
+import { defaultBrand } from '../lib/documentBrand'
 import { createProformaPdf } from '../lib/exportProforma'
 const draft = () => ({ ...newProforma(), title: 'Entretien des locaux', customer: 'Client fictif', lines: [{ description: 'Nettoyage', unit: 'heure', quantity: 2.5, unitPrice: 1000 }], discountRate: 10, taxEnabled: true, taxRate: 18 })
 describe('Brouillon pro forma', () => {
@@ -47,6 +48,28 @@ describe('Visuels des articles', () => {
     expect(pdf.output()).toContain('/Subtype /Image')
     d.includeImages = false
     expect(createProformaPdf(entity,d,true).output()).not.toContain('/Subtype /Image')
+  })
+  it('évite une deuxième page pour trois produits illustrés, avec conditions et signature', () => {
+    const b = defaultBrand('SIME')
+    b.partnerLogo = image
+    b.partnerCaption = 'Société partenaire'
+    b.footer[0]!.lines = Array.from({length: 7}, (_,i) => ({icon:'mail' as const,text:'Coordonnées de démonstration '+i}))
+    const d = {...draft(), reference:'PF-SIME-20261209-EXEMPLE', notes:'Conditions et observations de test'}
+    d.lines = Array.from({length: 3}, (_,i) => ({description:'Produit entretien · Bidon 1 litre · SIME-'+'A'.repeat(32)+i,unit:'unité',quantity:1,unitPrice:2500,image_data:image}))
+    const pdf = createProformaPdf({...entity,header_text:'',footer_text:'',logo_data:image},d,true,b)
+    expect(pdf.getNumberOfPages()).toBe(1)
+  })
+  it.each([4, 12, 25])('conserve un article sur chaque page, notamment la dernière (%i produits)', (count) => {
+    const b = defaultBrand('SIME')
+    b.footer[0]!.lines = Array.from({length: 7}, (_,i) => ({icon:'mail' as const,text:'Coordonnées de démonstration '+i}))
+    const d = {...draft(), reference:'PF-SIME-20261209-EXEMPLE', notes:'Conditions et observations de test'}
+    d.lines = Array.from({length: count}, (_,i) => ({description:'Produit entretien · Bidon 1 litre · SIME-'+'A'.repeat(32)+i,unit:'unité',quantity:1,unitPrice:2500,image_data:image}))
+    const pdf = createProformaPdf({...entity,header_text:'',footer_text:''},d,true,b)
+    if (count > 4) expect(pdf.getNumberOfPages()).toBeGreaterThan(1)
+    const pages = (pdf.internal as unknown as { pages: string[][] }).pages
+    const photoCounts = pages.slice(1).map(page => (page.join('\n').match(/\/I\d+ Do/g) ?? []).length)
+    expect(photoCounts.every(count => count > 0)).toBe(true)
+    expect(photoCounts.reduce((sum,count) => sum + count,0)).toBe(count)
   })
   it('refuse les images non valides', () => {
     const d = draft()

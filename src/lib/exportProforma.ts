@@ -2,7 +2,7 @@ import sansRegular from '../assets/fonts/DejaVuSans.ttf?inline'
 import sansBold from '../assets/fonts/DejaVuSans-Bold.ttf?inline'
 import serifBold from '../assets/fonts/DejaVuSerif-Bold.ttf?inline'
 import { jsPDF } from 'jspdf'
-import { autoTable } from 'jspdf-autotable'
+import { __createTable, __drawTable, type UserOptions } from 'jspdf-autotable'
 import { resolveContactIcon, type DocumentBrand, type ContactIcon } from './documentBrand'
 import type { EntityDraft } from './adminEntities'
 import { money, validateProforma, hasArticleImages, type ProformaDraft } from './proforma'
@@ -17,6 +17,15 @@ export function contrastOn(hex: string) {
 }
 
 export function createProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo = false, brand?: DocumentBrand) {
+  const standard = renderProformaPdf(entity,draft,demo,brand,false)
+  if (standard?.getNumberOfPages() === 1) return standard
+  const compact = renderProformaPdf(entity,draft,demo,brand,true)
+  if (!standard && !compact) throw new Error('Le dernier article, les totaux et la signature ne tiennent pas ensemble sur une page. Raccourcissez les observations, la désignation ou les coordonnées.')
+  if (!standard) return compact!
+  return compact && compact.getNumberOfPages() < standard.getNumberOfPages() ? compact : standard
+}
+
+function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: boolean, brand: DocumentBrand | undefined, compact: boolean) {
   const totals = validateProforma(draft)
   if (!entity.name.trim()) throw new Error('Le nom de l’entité est obligatoire.')
   const doc = new jsPDF()
@@ -63,13 +72,17 @@ export function createProformaPdf(entity: EntityDraft, draft: ProformaDraft, dem
   const identityY = sideLogo ? 16 : 14 + (logo ? 25 : 0)
   const headerY = hideName ? 36 : identityY + name.length * 6 + 1
   const separatorY = Math.max(brand?.activities.length ? 58 : sideLogo ? 46 : 43, headerY + header.length * 4 + 3)
-  const titleY = separatorY + 11
-  const infoY = titleY + title.length * 6 + 2
-  const infoH = Math.max(24, 12 + customer.length * 4.5, 18 + reference.length * 4)
-  const top = infoY + infoH + 10
+  const titleY = separatorY + (compact ? 8 : 11)
+  const infoY = titleY + title.length * 6 + (compact ? 0 : 2)
+  const infoH = Math.max(compact ? 22 : 24, 12 + customer.length * 4.5, 18 + reference.length * 4)
+  const top = infoY + infoH + (compact ? 5 : 10)
   const bottom = 19 + footer.length * 4 + structuredHeight
   if (structuredHeight > 55 || top + bottom > 240) throw new Error('Les informations occupent trop de place. Raccourcissez le titre ou les coordonnées.')
+  const paintedPages = new Set<number>()
   const paintHeader = () => {
+    const page = doc.getCurrentPageInfo().pageNumber
+    if (paintedPages.has(page)) return
+    paintedPages.add(page)
     doc.setFillColor(accent)
     if (brand?.code === 'SIME') { doc.setFillColor('#1779B4'); doc.rect(0,0,8,100,'F'); doc.setFillColor(accent); doc.rect(0,100,8,197,'F') }
     else doc.rect(0, 0, 210, 4, 'F')
@@ -111,7 +124,7 @@ export function createProformaPdf(entity: EntityDraft, draft: ProformaDraft, dem
   const visualColumn = hasArticleImages(draft)
   const columnCount = visualColumn ? 6 : 5
   const rows = draft.lines.map((line, i) => [
-    ...(visualColumn ? [{ content: '', styles: { minCellHeight: line.image_data ? 24 : 0 } }] : []),
+    ...(visualColumn ? [{ content: '', styles: { minCellHeight: line.image_data ? (compact ? 18 : 24) : 0 } }] : []),
     clean(line.description), clean(line.unit), String(line.quantity), money(line.unitPrice), money(totals.amounts[i]!)
   ])
   const photos = visualColumn ? draft.lines.map(line => {
@@ -119,35 +132,48 @@ export function createProformaPdf(entity: EntityDraft, draft: ProformaDraft, dem
     try { return {...doc.getImageProperties(line.image_data), data: line.image_data} }
     catch { throw new Error('Un visuel d’article ne peut pas être intégré au PDF.') }
   }) : []
-  autoTable(doc, {
+  const shared: UserOptions = {
     startY: top,
     margin: { top, bottom, left: 15, right: 15 },
     theme: 'plain',
-    styles: { font: 'BrandSans', fontSize: 9, overflow: 'linebreak', cellPadding: 3, textColor: ink },
+    styles: { font: 'BrandSans', fontSize: 9, overflow: 'linebreak', cellPadding: compact ? 2 : 3, textColor: ink },
     headStyles: { fillColor: accent, textColor: onAccent, fontStyle: 'bold' },
     alternateRowStyles: { fillColor: brand?.light ?? '#f4f7fa' },
-    head: [[...(visualColumn ? ['Visuel'] : []), 'Désignation', 'Unité', 'Qté', 'Prix unitaire', 'Montant']],
-    body: [
-      ...rows,
-      [{ content: 'Sous-total', colSpan: columnCount - 1, styles: { halign: 'right', fillColor: '#ffffff' } }, { content: money(totals.subtotal), styles: { fillColor: '#ffffff' } }],
-      ...(draft.discountRate ? [[{ content: 'Remise (' + draft.discountRate + ' %)', colSpan: columnCount - 1, styles: { halign: 'right' as const, fillColor: '#ffffff' } }, { content: '- ' + money(totals.discount), styles: { fillColor: '#ffffff' } }]] : []),
-      ...(draft.taxEnabled ? [[{ content: 'TVA (' + draft.taxRate + ' %)', colSpan: columnCount - 1, styles: { halign: 'right' as const, fillColor: '#ffffff' } }, { content: money(totals.tax), styles: { fillColor: '#ffffff' } }]] : []),
-      [{ content: 'NET À PAYER', colSpan: columnCount - 1, styles: { halign: 'right', fontStyle: 'bold', fillColor: accent, textColor: onAccent, cellPadding: 4 } }, { content: money(totals.total), styles: { fontStyle: 'bold', fillColor: accent, textColor: onAccent, cellPadding: 4 } }],
-      ...(draft.notes.trim() ? [[{ content: 'CONDITIONS ET OBSERVATIONS\n' + clean(draft.notes), colSpan: columnCount, styles: { fillColor: '#ffffff', cellPadding: { top: 6, bottom: 4, left: 1, right: 1 } } }]] : []),
-      [{ content: 'Signature et cachet', colSpan: columnCount, styles: { halign: 'right', fillColor: '#ffffff', textColor: '#52657a', minCellHeight: 24 } }],
-    ],
     columnStyles: visualColumn ? {0:{cellWidth:23},1:{cellWidth:52},2:{cellWidth:18},3:{cellWidth:13,halign:'right'},4:{cellWidth:37,halign:'right'},5:{cellWidth:37,halign:'right'}} : { 0: { cellWidth: 65 }, 1: { cellWidth: 20 }, 2: { cellWidth: 15, halign: 'right' }, 3: { cellWidth: 40, halign: 'right' }, 4: { cellWidth: 40, halign: 'right' } },
     rowPageBreak: 'avoid',
     willDrawPage: paintHeader,
+  }
+  // Le pied de tableau est réservé sur la dernière page uniquement.
+  // AutoTable déplace la dernière ligne avec ce bloc si la place manque.
+  const table = __createTable(doc, {
+    ...shared,
+    head: [[...(visualColumn ? ['Visuel'] : []), 'Désignation', 'Unité', 'Qté', 'Prix unitaire', 'Montant']],
+    body: rows,
     didDrawCell: ({section,row,column,cell}) => {
-      if(!visualColumn || section !== 'body' || column.index !== 0 || row.index >= draft.lines.length) return
+      if(!visualColumn || section !== 'body' || column.index !== 0 || row.index < 0 || row.index >= draft.lines.length) return
       const photo = photos[row.index]
       if(!photo) return
-      const ratio = Math.min(19/photo.width, 20/photo.height, (cell.height-4)/photo.height)
+      const ratio = Math.min(19/photo.width, (compact ? 14 : 20)/photo.height, (cell.height-4)/photo.height)
       const w=photo.width*ratio, h=photo.height*ratio
       doc.addImage(photo.data,photo.fileType,cell.x+(cell.width-w)/2,cell.y+(cell.height-h)/2,w,h)
     },
+    showFoot: 'lastPage',
+    footStyles: { fontStyle: 'normal' },
+    foot: [
+      [{ content: 'Sous-total', colSpan: columnCount - 1, styles: { halign: 'right', fillColor: '#ffffff' } }, { content: money(totals.subtotal), styles: { halign: 'right', fillColor: '#ffffff' } }],
+      ...(draft.discountRate ? [[{ content: 'Remise (' + draft.discountRate + ' %)', colSpan: columnCount - 1, styles: { halign: 'right' as const, fillColor: '#ffffff' } }, { content: '- ' + money(totals.discount), styles: { halign: 'right' as const, fillColor: '#ffffff' } }]] : []),
+      ...(draft.taxEnabled ? [[{ content: 'TVA (' + draft.taxRate + ' %)', colSpan: columnCount - 1, styles: { halign: 'right' as const, fillColor: '#ffffff' } }, { content: money(totals.tax), styles: { halign: 'right' as const, fillColor: '#ffffff' } }]] : []),
+      [{ content: 'NET À PAYER', colSpan: columnCount - 1, styles: { halign: 'right', fontStyle: 'bold', fillColor: accent, textColor: onAccent, cellPadding: compact ? 3 : 4 } }, { content: money(totals.total), styles: { halign: 'right', fontStyle: 'bold', fillColor: accent, textColor: onAccent, cellPadding: compact ? 3 : 4 } }],
+      ...(draft.notes.trim() ? [[{ content: 'CONDITIONS ET OBSERVATIONS\n' + clean(draft.notes), colSpan: columnCount, styles: { fillColor: '#ffffff', cellPadding: { top: compact ? 3 : 6, bottom: compact ? 2 : 4, left: 1, right: 1 } } }]] : []),
+      [{ content: 'Signature et cachet', colSpan: columnCount, styles: { halign: 'right', fillColor: '#ffffff', textColor: '#52657a', minCellHeight: compact ? 15 : 24 } }],
+    ],
   })
+  // Mesurer avec les polices et largeurs réelles avant de dessiner.
+  // Ne jamais exporter une page de clôture sans article, même si les textes sont très longs.
+  const lastRow = table.body[table.body.length - 1]!
+  const finalBlockHeight = table.getHeadHeight(table.columns) + lastRow.height + table.getFootHeight(table.columns)
+  if (finalBlockHeight > doc.internal.pageSize.getHeight() - top - bottom - 0.1) return null
+  __drawTable(doc, table)
   function drawContactIcon(icon: ContactIcon, x: number, y: number) {
     // Pictogrammes vectoriels compacts (2,1 mm), indépendants du texte.
     const scale = .55

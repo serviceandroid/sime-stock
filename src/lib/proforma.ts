@@ -65,7 +65,7 @@ export function hasArticleImages(draft: ProformaDraft): boolean {
 
 /** Redimensionne une photo avant l’insertion dans le brouillon, sans l’envoyer au serveur. */
 export async function readArticleImage(file: File): Promise<string> {
-  if (!['image/png','image/jpeg'].includes(file.type) || file.size > 8 * 1024 * 1024) throw new Error('Choisissez une image PNG ou JPEG de 8 Mio maximum.')
+  if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) throw new Error('Choisissez une image PNG, JPEG ou WebP de 8 Mio maximum.')
   const bitmap = await createImageBitmap(file)
   try {
     const scale = Math.min(1, 800 / Math.max(bitmap.width,bitmap.height))
