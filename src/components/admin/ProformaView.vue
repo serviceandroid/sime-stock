@@ -173,6 +173,16 @@ function removeLogo() {
   logoTouched.add(entity.value.code)
   entity.value.logo_data = null
 }
+async function exportWord() {
+  if (exporting.value || logoBusy.value || imageBusy.value) return
+  exporting.value = true
+  error.value = ''
+  try {
+    const { downloadProformaWord } = await import('../../lib/exportProformaWord')
+    if (!entity.value) throw new Error('Choisissez une entité.')
+    downloadProformaWord(entity.value, draft.value, demo, brand.value)
+  } catch (e) { error.value = e instanceof Error ? e.message : 'Export impossible.' } finally { exporting.value = false }
+}
 async function exportPdf() {
   if (exporting.value || logoBusy.value || imageBusy.value) return
   exporting.value = true
@@ -278,7 +288,7 @@ async function exportPdf() {
       </section>
     </div>
     <aside v-if="entity" class="preview-column">
-      <div class="preview-heading"><h2>Aperçu du document</h2><span>A4 · PDF</span></div>
+      <div class="preview-heading"><h2>Aperçu du document</h2><span>A4 · PDF / Word</span></div>
       <section class="paper" :class="{ 'sime-paper': entity.code === 'SIME' }" :style="{ '--accent': entity.accent_color, '--on-accent': accentInk }">
         <div class="paper-head">
           <div><img v-if="entity.logo_data" :src="entity.logo_data" alt="Logo de l’entité" /><h2>{{ entity.name }}</h2><p v-if="brand">{{ brand.subtitle }}</p><p class="multiline">{{ entity.header_text }}</p></div>
@@ -301,6 +311,7 @@ async function exportPdf() {
           </div><p class="multiline">{{ entity.footer_text }}</p></footer>
       </section>
       <button type="submit" :disabled="!totals || logoBusy || imageBusy || exporting">{{ exporting ? 'Préparation…' : 'Télécharger le PDF brouillon' }}</button>
+      <button type="button" class="light" :disabled="!totals || logoBusy || imageBusy || exporting" @click="exportWord">Télécharger Word (.docx)</button>
       <button v-if="demo && historyReady" type="button" class="light" :disabled="!totals || logoBusy || imageBusy || exporting" @click="storeDocument">{{ editingId?'Enregistrer les modifications':'Enregistrer dans l’historique' }}</button>
       <p class="hint">{{ demo ? 'Enregistrement facultatif sur cet appareil uniquement. Les documents de test ne sont pas synchronisés.' : 'Le brouillon et ses personnalisations ne sont pas conservés après fermeture.' }}</p>
     </aside>
