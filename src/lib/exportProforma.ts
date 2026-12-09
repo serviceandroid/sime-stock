@@ -1,0 +1,220 @@
+import sansRegular from '../assets/fonts/DejaVuSans.ttf?inline'
+import sansBold from '../assets/fonts/DejaVuSans-Bold.ttf?inline'
+import serifBold from '../assets/fonts/DejaVuSerif-Bold.ttf?inline'
+import { jsPDF } from 'jspdf'
+import { autoTable } from 'jspdf-autotable'
+import { resolveContactIcon, type DocumentBrand, type ContactIcon } from './documentBrand'
+import type { EntityDraft } from './adminEntities'
+import { money, validateProforma, hasArticleImages, type ProformaDraft } from './proforma'
+
+function clean(text: string) {
+  return text.replace(/[\u202f\u00a0]/g, ' ').replace(/[’‘]/g, "'").replace(/[–—]/g, '-')
+}
+export function contrastOn(hex: string) {
+  const rgb = hex.slice(1).match(/../g)?.map(s => parseInt(s, 16) / 255) ?? [0, 0, 0]
+  const linear = rgb.map(n => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)
+  return (0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!) > 0.179 ? '#13283c' : '#ffffff'
+}
+
+export function createProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo = false, brand?: DocumentBrand) {
+  const totals = validateProforma(draft)
+  if (!entity.name.trim()) throw new Error('Le nom de l’entité est obligatoire.')
+  const doc = new jsPDF()
+  for (const [file, src, family, style] of [
+    ['Sans-Regular.ttf',sansRegular,'BrandSans','normal'],
+    ['Sans-Bold.ttf',sansBold,'BrandSans','bold'],
+    ['Serif-Bold.ttf',serifBold,'BrandSerif','bold'],
+  ]) {
+    doc.addFileToVFS(file!,src!.split(',')[1]!)
+    doc.addFont(file!,family!,style!)
+  }
+  doc.setFont('BrandSans','normal')
+  const accent = /^#[a-f0-9]{6}$/i.test(entity.accent_color) ? entity.accent_color : '#173f65'
+  const ink = '#172b42'
+  const onAccent = contrastOn(accent)
+  const split = (value: string, width: number, size: number, bold = false): string[] => {
+    doc.setFont('BrandSans', bold ? 'bold' : 'normal')
+    doc.setFontSize(size)
+    return value.trim() ? doc.splitTextToSize(clean(value), width) as string[] : []
+  }
+  const write = (value: string | string[], x: number, y: number, size: number, color = ink, bold = false) => {
+    doc.setFont('BrandSans', bold ? 'bold' : 'normal')
+    doc.setFontSize(size)
+    doc.setTextColor(color)
+    doc.text(value, x, y, { lineHeightFactor: 1.2 })
+  }
+  const sideLogo = !!entity.logo_data && (brand?.code === 'SUTRA' || brand?.code === 'JEFFERSON')
+  const hideName = !!entity.logo_data && brand?.code === 'SIME' && entity.name === 'SIME'
+  const nameWidth = sideLogo ? 71 : 105
+  const name = hideName ? [] : split(entity.name, nameWidth, 15, true)
+  const header = split([brand?.subtitle, entity.header_text].filter(Boolean).join('\n'), sideLogo ? 72 : 105, 9)
+  const footer = split(entity.footer_text, 180, 8)
+  const groups = (brand?.footer ?? []).filter(g => g.lines.some(l => l.text.trim())).slice(0,3)
+  const groupWidth = 180 / Math.max(1,groups.length + (brand?.partnerLogo ? 1 : 0))
+  const groupRows = groups.map(g => g.lines.filter(l => l.text.trim()).map(l => ({...l, wrapped:split(l.text,groupWidth-7,7)})))
+  const groupHeight = Math.max(0,...groupRows.map(rows => rows.reduce((n,r)=>n+Math.max(1,r.wrapped.length)*3.5+1,0)))
+  const structuredHeight = groups.length || brand?.partnerLogo ? Math.max(groupHeight+9,brand?.partnerLogo ? 29 : 0) : 0
+  const title = split(draft.title, 176, 15, true)
+  const customer = split(draft.customer, 105, 10)
+  const reference = split(draft.reference || 'Non renseignée', 59, 9)
+  if (name.length > 3 || header.length > 7 || footer.length > 6) throw new Error('Identité trop longue pour cette mise en page : réduisez le nom, l’en-tête ou le pied de page.')
+  let logo: { width: number; height: number; fileType: string } | null = null
+  if (entity.logo_data) logo = doc.getImageProperties(entity.logo_data)
+  const identityY = sideLogo ? 16 : 14 + (logo ? 25 : 0)
+  const headerY = hideName ? 36 : identityY + name.length * 6 + 1
+  const separatorY = Math.max(brand?.activities.length ? 58 : sideLogo ? 46 : 43, headerY + header.length * 4 + 3)
+  const titleY = separatorY + 11
+  const infoY = titleY + title.length * 6 + 2
+  const infoH = Math.max(24, 12 + customer.length * 4.5, 18 + reference.length * 4)
+  const top = infoY + infoH + 10
+  const bottom = 19 + footer.length * 4 + structuredHeight
+  if (structuredHeight > 55 || top + bottom > 240) throw new Error('Les informations occupent trop de place. Raccourcissez le titre ou les coordonnées.')
+  const paintHeader = () => {
+    doc.setFillColor(accent)
+    if (brand?.code === 'SIME') { doc.setFillColor('#1779B4'); doc.rect(0,0,8,100,'F'); doc.setFillColor(accent); doc.rect(0,100,8,197,'F') }
+    else doc.rect(0, 0, 210, 4, 'F')
+    if (logo && entity.logo_data) {
+      const ratio = Math.min((sideLogo ? 30 : 65) / logo.width, (sideLogo ? 32 : 22) / logo.height)
+      doc.addImage(entity.logo_data, logo.fileType, 15, 9, logo.width * ratio, logo.height * ratio)
+    }
+    const labelX = sideLogo ? 49 : 15
+    if(name.length) {
+      if(brand?.code==='JEFFERSON'||brand?.code==='DOLCE_VITA') {
+        doc.setFont('BrandSerif','bold');doc.setFontSize(15);doc.setTextColor(accent)
+        doc.text(name,labelX,identityY,{lineHeightFactor:1.2})
+      } else write(name,labelX,identityY,15,ink,true)
+    }
+    if (header.length) write(header, labelX, headerY, 9, '#52657a')
+    doc.setFillColor(accent)
+    const badgeY = brand?.activities.length ? 34 : 12
+    if (brand?.activities.length) {
+      brand.activities.slice(0,4).forEach((activity,i) => {
+        doc.setFont('BrandSans','bold');doc.setFontSize(8);doc.setTextColor(accent)
+        doc.text(clean(activity)+'  •',195,12+i*5,{align:'right'})
+      })
+    }
+    doc.roundedRect(131, badgeY, 64, 19, 2, 2, 'F')
+    write('PRO FORMA', 136, badgeY+8, 15, onAccent, true)
+    write(demo ? 'BROUILLON DE TEST' : 'BROUILLON', 136, badgeY+14, 7, onAccent, true)
+    doc.setDrawColor('#dbe4eb')
+    doc.setLineWidth(0.35)
+    doc.line(15, separatorY, 195, separatorY)
+    write(title, 15, titleY, 15, ink, true)
+    doc.setFillColor(brand?.light ?? '#f0f5f8')
+    doc.roundedRect(15, infoY, 180, infoH, 2, 2, 'F')
+    write('CLIENT', 20, infoY + 6, 8, '#52657a', true)
+    write(customer, 20, infoY + 12, 10, ink, true)
+    write('DATE  ·  ' + draft.date.split('-').reverse().join('/'), 130, infoY + 6, 9, ink, true)
+    write('RÉFÉRENCE', 130, infoY + 12, 8, '#52657a', true)
+    write(reference, 130, infoY + 17, 9)
+  }
+  const visualColumn = hasArticleImages(draft)
+  const columnCount = visualColumn ? 6 : 5
+  const rows = draft.lines.map((line, i) => [
+    ...(visualColumn ? [{ content: '', styles: { minCellHeight: line.image_data ? 24 : 0 } }] : []),
+    clean(line.description), clean(line.unit), String(line.quantity), money(line.unitPrice), money(totals.amounts[i]!)
+  ])
+  const photos = visualColumn ? draft.lines.map(line => {
+    if (!line.image_data) return null
+    try { return {...doc.getImageProperties(line.image_data), data: line.image_data} }
+    catch { throw new Error('Un visuel d’article ne peut pas être intégré au PDF.') }
+  }) : []
+  autoTable(doc, {
+    startY: top,
+    margin: { top, bottom, left: 15, right: 15 },
+    theme: 'plain',
+    styles: { font: 'BrandSans', fontSize: 9, overflow: 'linebreak', cellPadding: 3, textColor: ink },
+    headStyles: { fillColor: accent, textColor: onAccent, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: brand?.light ?? '#f4f7fa' },
+    head: [[...(visualColumn ? ['Visuel'] : []), 'Désignation', 'Unité', 'Qté', 'Prix unitaire', 'Montant']],
+    body: [
+      ...rows,
+      [{ content: 'Sous-total', colSpan: columnCount - 1, styles: { halign: 'right', fillColor: '#ffffff' } }, { content: money(totals.subtotal), styles: { fillColor: '#ffffff' } }],
+      ...(draft.discountRate ? [[{ content: 'Remise (' + draft.discountRate + ' %)', colSpan: columnCount - 1, styles: { halign: 'right' as const, fillColor: '#ffffff' } }, { content: '- ' + money(totals.discount), styles: { fillColor: '#ffffff' } }]] : []),
+      ...(draft.taxEnabled ? [[{ content: 'TVA (' + draft.taxRate + ' %)', colSpan: columnCount - 1, styles: { halign: 'right' as const, fillColor: '#ffffff' } }, { content: money(totals.tax), styles: { fillColor: '#ffffff' } }]] : []),
+      [{ content: 'NET À PAYER', colSpan: columnCount - 1, styles: { halign: 'right', fontStyle: 'bold', fillColor: accent, textColor: onAccent, cellPadding: 4 } }, { content: money(totals.total), styles: { fontStyle: 'bold', fillColor: accent, textColor: onAccent, cellPadding: 4 } }],
+      ...(draft.notes.trim() ? [[{ content: 'CONDITIONS ET OBSERVATIONS\n' + clean(draft.notes), colSpan: columnCount, styles: { fillColor: '#ffffff', cellPadding: { top: 6, bottom: 4, left: 1, right: 1 } } }]] : []),
+      [{ content: 'Signature et cachet', colSpan: columnCount, styles: { halign: 'right', fillColor: '#ffffff', textColor: '#52657a', minCellHeight: 24 } }],
+    ],
+    columnStyles: visualColumn ? {0:{cellWidth:23},1:{cellWidth:52},2:{cellWidth:18},3:{cellWidth:13,halign:'right'},4:{cellWidth:37,halign:'right'},5:{cellWidth:37,halign:'right'}} : { 0: { cellWidth: 65 }, 1: { cellWidth: 20 }, 2: { cellWidth: 15, halign: 'right' }, 3: { cellWidth: 40, halign: 'right' }, 4: { cellWidth: 40, halign: 'right' } },
+    rowPageBreak: 'avoid',
+    willDrawPage: paintHeader,
+    didDrawCell: ({section,row,column,cell}) => {
+      if(!visualColumn || section !== 'body' || column.index !== 0 || row.index >= draft.lines.length) return
+      const photo = photos[row.index]
+      if(!photo) return
+      const ratio = Math.min(19/photo.width, 20/photo.height, (cell.height-4)/photo.height)
+      const w=photo.width*ratio, h=photo.height*ratio
+      doc.addImage(photo.data,photo.fileType,cell.x+(cell.width-w)/2,cell.y+(cell.height-h)/2,w,h)
+    },
+  })
+  function drawContactIcon(icon: ContactIcon, x: number, y: number) {
+    // Pictogrammes vectoriels compacts (2,1 mm), indépendants du texte.
+    const scale = .55
+    const X = (v:number) => x + v*scale
+    const Y = (v:number) => y + v*scale
+    const line = (a:number,b:number,c:number,d:number) => doc.line(X(a),Y(b),X(c),Y(d))
+    const rect = (a:number,b:number,w:number,h:number) => doc.rect(X(a),Y(b),w*scale,h*scale)
+    const circle = (a:number,b:number,r:number,style='S') => doc.circle(X(a),Y(b),r*scale,style)
+    doc.setDrawColor(accent); doc.setFillColor(accent); doc.setLineWidth(.17)
+    if(icon==='mail'){rect(0,.35,3.8,2.7);line(0,.35,1.9,1.8);line(1.9,1.8,3.8,.35)}
+    else if(icon==='web'){circle(1.8,1.9,1.7);doc.ellipse(X(1.8),Y(1.9),.75*scale,1.7*scale);line(.1,1.9,3.5,1.9)}
+    else if(icon==='pin'){circle(1.8,1.1,1.3);line(.7,1.8,1.8,3.5);line(2.9,1.8,1.8,3.5);circle(1.8,1.1,.35)}
+    else if(icon==='phone'){
+      doc.roundedRect(X(.75),Y(0),2.2*scale,3.8*scale,.35*scale,.35*scale)
+      line(1.35,3.1,2.35,3.1)
+    }
+    else if(icon==='instagram'){
+      doc.roundedRect(X(.15),Y(.15),3.5*scale,3.5*scale,.65*scale,.65*scale)
+      circle(1.9,1.9,.85);circle(2.95,.9,.22,'F')
+    }
+    else if(icon==='facebook'){
+      // Silhouette du f Facebook.
+      const points=[[2.35,3.8],[2.35,2.15],[3.1,2.15],[3.25,1.45],[2.35,1.45],[2.35,.9],[2.7,.65],[3.25,.65],[3.25,0],[2.65,0],[1.9,.15],[1.55,.65],[1.55,1.45],[.85,1.45],[.85,2.15],[1.55,2.15],[1.55,3.8]]
+      doc.path([{op:'m',c:[X(points[0]![0]!),Y(points[0]![1]!)]},...points.slice(1).map(p=>({op:'l',c:[X(p[0]!),Y(p[1]!)]})),{op:'h',c:[]}]);doc.fill()
+    }
+    else if(icon==='twitter'){
+      // Silhouette de l'oiseau Twitter historique (le réseau cité sur le modèle).
+      const p = (a:number,b:number) => [X(a),Y(b)]
+      const curve = (a:number,b:number,c:number,d:number,e:number,f:number) => ({op:'c',c:[...p(a,b),...p(c,d),...p(e,f)]})
+      doc.path([{op:'m',c:p(3.8,.55)},curve(3.55,.72,3.32,.75,3.15,.77),curve(3.47,.53,3.55,.35,3.6,.15),curve(3.35,.33,3.15,.4,2.98,.45),curve(2.45,-.1,1.52,.28,1.75,1.22),curve(1.02,1.18,.5,.8,.12,.35),curve(-.03,.9,.16,1.35,.45,1.55),curve(.28,1.55,.16,1.5,.07,1.42),curve(.06,1.9,.3,2.2,.72,2.3),curve(.55,2.35,.45,2.35,.3,2.31),curve(.48,2.75,.82,2.95,1.15,2.98),curve(.7,3.3,.25,3.44,0,3.4),curve(1,4.02,2.15,3.85,2.8,3.14),curve(3.38,2.55,3.55,1.75,3.52,1.03),curve(3.65,.91,3.75,.72,3.8,.55),{op:'h',c:[]}]);doc.fill()
+    }
+    else if(icon==='bank'){doc.triangle(X(0),Y(1),X(1.9),Y(0),X(3.8),Y(1));[.6,1.9,3.2].forEach(a=>line(a,1.4,a,3));line(0,3.3,3.8,3.3)}
+    else if(icon==='id'){rect(0,.35,3.8,2.8);line(.6,1.35,3.1,1.35);line(.6,2.35,2.6,2.35)}
+    else {doc.roundedRect(X(0),Y(.3),1.9*scale,1.6*scale,.5*scale,.5*scale);doc.roundedRect(X(1.8),Y(1.2),1.9*scale,1.6*scale,.5*scale,.5*scale);line(1.4,1.4,2.5,1.7)}
+  }
+  for (let i = 1; i <= doc.getNumberOfPages(); i++) {
+    doc.setPage(i)
+    const y = 297 - bottom + 3
+    doc.setDrawColor('#dbe4eb')
+    doc.line(15, y, 195, y)
+    if (structuredHeight) {
+      doc.setFillColor(brand?.light ?? '#f0f5f8');doc.roundedRect(15,y+2,180,structuredHeight,1.5,1.5,'F')
+      groups.forEach((group,j)=>{
+        const x=15+j*groupWidth+3
+        if(j) {doc.setDrawColor('#cbd5dc');doc.line(x-3,y+5,x-3,y+structuredHeight)}
+        write(group.title,x,y+7,7,accent,true)
+        let rowY=y+11
+        for(const item of groupRows[j]??[]) {
+          drawContactIcon(resolveContactIcon(item),x,rowY-1.8)
+          write(item.wrapped,x+3,rowY,7,'#334155')
+          rowY+=Math.max(1,item.wrapped.length)*3.5+1
+        }
+      })
+      if (brand?.partnerLogo) {
+        const x=15+groups.length*groupWidth+3
+        const image=doc.getImageProperties(brand.partnerLogo)
+        const ratio=Math.min((groupWidth-6)/image.width,10/image.height)
+        write('PARTENAIRE',x,y+7,7,accent,true)
+        doc.addImage(brand.partnerLogo,image.fileType,x,y+9,image.width*ratio,image.height*ratio)
+        if(brand.partnerCaption) write(split(brand.partnerCaption,groupWidth-6,7),x,y+22,7,'#52657a')
+      }
+    }
+    if (footer.length) write(footer, 15, y + 5 + structuredHeight, 8, '#52657a')
+    doc.setFont('BrandSans','normal'); doc.setFontSize(8); doc.setTextColor('#52657a')
+    doc.text(i + ' / ' + doc.getNumberOfPages(), 195, 290, { align: 'right' })
+    doc.setFillColor(accent)
+    if (brand?.code !== 'SIME') doc.rect(0, 294, 210, 3, 'F')
+  }
+  return doc
+}

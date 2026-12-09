@@ -3,10 +3,12 @@ import { onMounted, ref } from 'vue'
 import { supabase } from '../lib/supabase'
 import ProductsView from './ProductsView.vue'
 import EntitiesView from './admin/EntitiesView.vue'
+import ProformaView from './admin/ProformaView.vue'
 
+const adminDemo = import.meta.env.VITE_ADMIN_DEMO === 'true'
 const adminEnabled = import.meta.env.VITE_ADMIN_V2_ENABLED === 'true'
 
-const activePage = ref<'dashboard' | 'products' | 'admin'>('dashboard')
+const activePage = ref<'dashboard' | 'products' | 'admin' | 'proforma'>('dashboard')
 
 defineProps<{
   fullName: string | null
@@ -150,10 +152,15 @@ onMounted(() => {
   >
     Produits et matériels
   </button>
-  <button v-if="adminEnabled && role === 'owner'"
+  <button v-if="adminEnabled && !adminDemo && role === 'owner'"
     :aria-current="activePage === 'admin' ? 'page' : undefined"
     @click="activePage = 'admin'">
     Gestion administrative
+  </button>
+  <button v-if="adminEnabled && role === 'owner'"
+    :aria-current="activePage === 'proforma' ? 'page' : undefined"
+    @click="activePage = 'proforma'">
+    Pro forma
   </button>
 </nav>
 
@@ -178,7 +185,8 @@ onMounted(() => {
 
     <main id="dashboard" class="content">
     <ProductsView v-if="activePage === 'products'" />
-    <EntitiesView v-else-if="activePage === 'admin' && adminEnabled && role === 'owner'" />
+    <ProformaView :sime-logo="logoUrl" v-else-if="activePage === 'proforma' && adminEnabled && role === 'owner'" />
+    <EntitiesView v-else-if="activePage === 'admin' && adminEnabled && !adminDemo && role === 'owner'" />
 
     <template v-else>
       <header class="page-header">
