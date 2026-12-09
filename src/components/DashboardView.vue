@@ -2,8 +2,11 @@
 import { onMounted, ref } from 'vue'
 import { supabase } from '../lib/supabase'
 import ProductsView from './ProductsView.vue'
+import EntitiesView from './admin/EntitiesView.vue'
 
-const activePage = ref<'dashboard' | 'products'>('dashboard')
+const adminEnabled = import.meta.env.VITE_ADMIN_V2_ENABLED === 'true'
+
+const activePage = ref<'dashboard' | 'products' | 'admin'>('dashboard')
 
 defineProps<{
   fullName: string | null
@@ -147,6 +150,11 @@ onMounted(() => {
   >
     Produits et matériels
   </button>
+  <button v-if="adminEnabled && role === 'owner'"
+    :aria-current="activePage === 'admin' ? 'page' : undefined"
+    @click="activePage = 'admin'">
+    Gestion administrative
+  </button>
 </nav>
 
       <div class="sidebar-footer">
@@ -170,6 +178,7 @@ onMounted(() => {
 
     <main id="dashboard" class="content">
     <ProductsView v-if="activePage === 'products'" />
+    <EntitiesView v-else-if="activePage === 'admin' && adminEnabled && role === 'owner'" />
 
     <template v-else>
       <header class="page-header">
