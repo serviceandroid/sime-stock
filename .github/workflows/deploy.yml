@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     name: Compiler et publier
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -38,11 +39,24 @@ jobs:
       - name: Installer les dependances
         run: npm ci
 
-      - name: Verifier et compiler
-        run: npm run build
+      - name: Tester sans donnees reelles
+        run: npm run test:unit -- --run --maxWorkers=1 --testTimeout=30000
+        env:
+          VITE_SUPABASE_URL: https://example.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: test-only
+          VITE_ADMIN_V2_ENABLED: 'true'
+          VITE_ADMIN_DEMO: 'false'
+
+      - name: Compiler
+        run: |
+          test -n "$VITE_SUPABASE_URL"
+          test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
+          npm run build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_ADMIN_V2_ENABLED: ${{ vars.VITE_ADMIN_V2_ENABLED != 'false' && 'true' || 'false' }}
+          VITE_ADMIN_DEMO: 'false'
 
       - name: Configurer GitHub Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6

@@ -1,0 +1,9 @@
+# SIME Gestion 2.0 — Finalisation et mise en service
+- La version originale reste référencée par le tag `sime-v1` (commit utilisateur 2d3540a). Les migrations V2 restent additives et ne sont pas exécutées automatiquement par le déploiement frontend.
+- Les modules administratifs sont chargés à la demande et regroupés par usage ; les menus administratifs restent réservés aux comptes owner, en mode réel. La session locale est vidée dès déconnexion et en cas de remplacement du compte actif.
+- GitHub Pages : publication exclusivement depuis main ; la compilation V2 est activée par défaut dans le nouveau workflow, démonstration désactivée. Pour suspendre les modules V2 sans supprimer de données, définir la variable de dépôt `VITE_ADMIN_V2_ENABLED=false` puis relancer le workflow main. Ne jamais utiliser de clé service_role dans Vite.
+- Le workflow exécute les tests avec des valeurs Supabase fictives avant de compiler avec les deux secrets publics du projet existant.
+- Avant fusion : vérifier compilation V2 réelle, tests et script de contrôle des accès ; vérifier le catalogue public et une connexion owner, ainsi qu'un compte manager si disponible. Sauvegarder la base actuelle hors dépôt, conserver les pièces archivées.
+- Fusionner uniquement après accord explicite pour publier ; ne pas écraser les branches ni pousser avec force. La branche main est la source de production.
+- Après mise en ligne : vérifier URL existante, connexion et menus, accès public au catalogue, historique et export de documents, consultation de la trésorerie (sans données fictives). En cas de problème, désactiver V2 par variable et redéployer ; le tag V1 est un point de retour du code, pas une restauration de la base. Ne pas supprimer les tables V2 pour revenir à la V1.
+- Les fonctions de trésorerie ne constituent pas un logiciel comptable/fiscal. Aucun OTR, aucune transmission automatique ; documents/pro forma et reçu restent distincts des mouvements financiers.

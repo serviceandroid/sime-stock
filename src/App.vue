@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { supabase } from './lib/supabase'
 import DashboardView from './components/DashboardView.vue'
@@ -11,6 +11,7 @@ type Profile = {
 }
 
 const route = useRoute()
+const adminEnabled = import.meta.env.VITE_ADMIN_V2_ENABLED === 'true'
 const email = ref('')
 const password = ref('')
 const profile = ref<Profile | null>(null)
@@ -18,15 +19,28 @@ const profileId = ref('')
 const loading = ref(false)
 const initializing = ref(true)
 const errorMessage = ref('')
+let unsubscribe: (() => void) | undefined
+let sessionEpoch = 0
+function clearProfile() {
+  sessionEpoch++
+  profile.value = null
+  profileId.value = ''
+  password.value = ''
+}
+
 
 async function loadProfile(userId: string) {
+  const epoch = ++sessionEpoch
   profile.value = null
+  profileId.value = ''
 
   const { data, error } = await supabase
     .from('profiles')
     .select('full_name, role, is_active')
     .eq('id', userId)
     .maybeSingle()
+
+  if (epoch !== sessionEpoch) return
 
   if (error) {
     throw new Error(`Lecture du profil impossible : ${error.message}`)
@@ -84,8 +98,7 @@ async function logout() {
     const { error } = await supabase.auth.signOut({ scope: 'local' })
     if (error) throw error
 
-    profile.value = null
-    password.value = ''
+    clearProfile()
   } catch {
     errorMessage.value = 'Déconnexion impossible. Réessayez.'
   } finally {
@@ -94,6 +107,12 @@ async function logout() {
 }
 
 onMounted(async () => {
+  // Aucune requête asynchrone dans le callback Supabase.
+  const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_OUT' || (event === 'SIGNED_IN' && profileId.value && session?.user.id !== profileId.value)) clearProfile()
+  })
+  unsubscribe = () => listener.subscription.unsubscribe()
+  const epoch = sessionEpoch
   try {
     const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
 
@@ -102,7 +121,7 @@ onMounted(async () => {
     if (sessionData.session) {
       const { data, error } = await supabase.auth.getUser()
       if (error) throw error
-      if (data.user) await loadProfile(data.user.id)
+      if (data.user && epoch === sessionEpoch) await loadProfile(data.user.id)
     }
   } catch (error) {
     profile.value = null
@@ -112,6 +131,7 @@ onMounted(async () => {
     initializing.value = false
   }
 })
+onUnmounted(() => { unsubscribe?.(); clearProfile() })
 </script>
 
 <template>
@@ -135,7 +155,7 @@ onMounted(async () => {
   <main v-else class="auth-page">
     <section class="auth-card" aria-labelledby="page-title">
       <div class="brand">SIME<span>TOGO</span></div>
-      <p class="eyebrow">GESTION DE STOCK</p>
+      <p class="eyebrow">{{ adminEnabled ? 'GESTION SIME' : 'GESTION DE STOCK' }}</p>
 
       <p v-if="initializing" role="status">Vérification de votre connexion…</p>
 

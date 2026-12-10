@@ -31,7 +31,7 @@ const { getSession, getPublicProducts, downloadPublicCatalogue } = vi.hoisted(()
 }))
 
 vi.mock('../lib/supabase', () => ({
-  supabase: { auth: { getSession } },
+  supabase: { auth: { getSession, onAuthStateChange: vi.fn(() => ({data:{subscription:{unsubscribe:vi.fn()}}})) } },
   publicSupabase: {},
 }))
 

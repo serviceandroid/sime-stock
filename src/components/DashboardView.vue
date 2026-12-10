@@ -1,25 +1,29 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { supabase } from '../lib/supabase'
 import ProductsView from './ProductsView.vue'
-import EntitiesView from './admin/EntitiesView.vue'
-import ProformaView from './admin/ProformaView.vue'
-import ReceiptView from './admin/ReceiptView.vue'
-import DeliveryView from './admin/DeliveryView.vue'
-import CashView from './admin/CashView.vue'
-import CashReportView from './admin/CashReportView.vue'
+const EntitiesView = defineAsyncComponent(() => import('./admin/EntitiesView.vue'))
+const ProformaView = defineAsyncComponent(() => import('./admin/ProformaView.vue'))
+const ReceiptView = defineAsyncComponent(() => import('./admin/ReceiptView.vue'))
+const DeliveryView = defineAsyncComponent(() => import('./admin/DeliveryView.vue'))
+const CashView = defineAsyncComponent(() => import('./admin/CashView.vue'))
+const CashReportView = defineAsyncComponent(() => import('./admin/CashReportView.vue'))
 
 const adminDemo = import.meta.env.VITE_ADMIN_DEMO === 'true'
 const adminEnabled = import.meta.env.VITE_ADMIN_V2_ENABLED === 'true'
 
 const activePage = ref<'dashboard' | 'products' | 'admin' | 'proforma' | 'receipts' | 'deliveries' | 'cash' | 'cash-report'>('dashboard')
 
-defineProps<{
+const props = defineProps<{
   fullName: string | null
   profileId?: string
   role: 'owner' | 'manager'
   signingOut: boolean
 }>()
+
+const canAdmin = computed(() => adminEnabled && props.role === 'owner')
+const realAdmin = computed(() => canAdmin.value && !adminDemo)
+const isAdminPage = computed(() => activePage.value !== 'dashboard' && activePage.value !== 'products' && canAdmin.value)
 
 defineEmits<{
   logout: []
@@ -133,45 +137,34 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="dashboard">
+  <div class="dashboard" :class="{ 'v2-shell': canAdmin }">
     <aside class="sidebar">
       <div class="identity">
         <div class="logo-box">
           <img v-if="logoUrl" :src="logoUrl" alt="SIME TOGO" />
           <strong v-else>SIME TOGO</strong>
         </div>
-        <span>Gestion de stock</span>
+        <span>{{ canAdmin ? 'Gestion SIME 2.0' : 'Gestion de stock' }}</span>
       </div>
 
       <nav aria-label="Navigation principale">
-  <button
-    :aria-current="activePage === 'dashboard' ? 'page' : undefined"
-    @click="activePage = 'dashboard'"
-  >
-    Tableau de bord
-  </button>
-
-  <button
-    :aria-current="activePage === 'products' ? 'page' : undefined"
-    @click="activePage = 'products'"
-  >
-    Produits et matériels
-  </button>
-  <button v-if="adminEnabled && !adminDemo && role === 'owner'"
-    :aria-current="activePage === 'admin' ? 'page' : undefined"
-    @click="activePage = 'admin'">
-    Gestion administrative
-  </button>
-  <button v-if="adminEnabled && role === 'owner'"
-    :aria-current="activePage === 'proforma' ? 'page' : undefined"
-    @click="activePage = 'proforma'">
-    Pro forma
-  </button>
-  <button v-if="adminEnabled && !adminDemo && role === 'owner'" :aria-current="activePage === 'receipts' ? 'page' : undefined" @click="activePage = 'receipts'">Reçus</button>
-  <button v-if="adminEnabled && !adminDemo && role === 'owner'" :aria-current="activePage === 'deliveries' ? 'page' : undefined" @click="activePage = 'deliveries'">Bordereaux de livraison</button>
-  <button v-if="adminEnabled && !adminDemo && role === 'owner'" :aria-current="activePage === 'cash' ? 'page' : undefined" @click="activePage = 'cash'">Caisses et trésorerie</button>
-  <button v-if="adminEnabled && !adminDemo && role === 'owner'" :aria-current="activePage === 'cash-report' ? 'page' : undefined" @click="activePage = 'cash-report'">Tableau de bord financier</button>
-</nav>
+        <p v-if="canAdmin" class="nav-heading">STOCK ET CATALOGUE</p>
+        <button :aria-current="activePage === 'dashboard' ? 'page' : undefined" @click="activePage = 'dashboard'">{{ canAdmin ? 'Tableau de bord stock' : 'Tableau de bord' }}</button>
+        <button :aria-current="activePage === 'products' ? 'page' : undefined" @click="activePage = 'products'">Produits et matériels</button>
+        <template v-if="canAdmin">
+          <p class="nav-heading">DOCUMENTS</p>
+          <button :aria-current="activePage === 'proforma' ? 'page' : undefined" @click="activePage = 'proforma'">Pro forma</button>
+          <button v-if="realAdmin" :aria-current="activePage === 'receipts' ? 'page' : undefined" @click="activePage = 'receipts'">Reçus</button>
+          <button v-if="realAdmin" :aria-current="activePage === 'deliveries' ? 'page' : undefined" @click="activePage = 'deliveries'">Bordereaux de livraison</button>
+          <template v-if="realAdmin">
+            <p class="nav-heading">TRÉSORERIE</p>
+            <button :aria-current="activePage === 'cash' ? 'page' : undefined" @click="activePage = 'cash'">Caisses et trésorerie</button>
+            <button :aria-current="activePage === 'cash-report' ? 'page' : undefined" @click="activePage = 'cash-report'">Tableau de bord financier</button>
+            <p class="nav-heading">PARAMÈTRES</p>
+            <button :aria-current="activePage === 'admin' ? 'page' : undefined" @click="activePage = 'admin'">Entités et identités</button>
+          </template>
+        </template>
+      </nav>
 
       <div class="sidebar-footer">
         <strong>{{ fullName || 'Équipe SIME' }}</strong>
@@ -192,7 +185,7 @@ onMounted(() => {
       </div>
     </aside>
 
-    <main id="dashboard" class="content">
+    <main id="dashboard" class="content" :class="{ 'admin-content': isAdminPage }">
     <ProductsView v-if="activePage === 'products'" />
     <ProformaView :sime-logo="logoUrl" :history-scope="profileId" v-else-if="activePage === 'proforma' && adminEnabled && role === 'owner'" />
     <ReceiptView v-else-if="activePage === 'receipts' && adminEnabled && !adminDemo && role === 'owner'" />
@@ -517,6 +510,17 @@ nav {
   display: grid;
   gap: 10px;
 }
+.v2-shell nav { gap: 5px; }
+.v2-shell .sidebar { gap: 22px; padding: 22px 18px; }
+.nav-heading { font-size: 10px; letter-spacing: 1.4px; font-weight: 700; color: #a4bfd4; margin: 14px 9px 2px; }
+.nav-heading:first-child { margin-top: 0; }
+.v2-shell nav button { min-height: 42px; padding: 9px 12px; font-size: 14px; }
+.admin-content :deep(input) { margin-bottom: 0; }
+.admin-content :deep(button) { width: auto; min-height: 40px; }
+.admin-content :deep(.actions > button), .admin-content :deep(.inline > button), .admin-content :deep(.tabs > button) { flex: 0 1 auto; }
+.admin-content :deep(fieldset) { min-width: 0; }
+@media (min-width: 641px) { .v2-shell .sidebar { position: sticky; top: 0; height: 100dvh; overflow-y: auto; align-self: start; } }
+@media (max-width: 640px) { .v2-shell nav { grid-template-columns: repeat(2, minmax(0, 1fr)); } .nav-heading { grid-column: 1/-1; } .v2-shell .content { padding: 16px; } }
 
 nav button {
   text-align: left;
