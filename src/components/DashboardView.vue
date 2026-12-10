@@ -6,11 +6,12 @@ import EntitiesView from './admin/EntitiesView.vue'
 import ProformaView from './admin/ProformaView.vue'
 import ReceiptView from './admin/ReceiptView.vue'
 import DeliveryView from './admin/DeliveryView.vue'
+import CashView from './admin/CashView.vue'
 
 const adminDemo = import.meta.env.VITE_ADMIN_DEMO === 'true'
 const adminEnabled = import.meta.env.VITE_ADMIN_V2_ENABLED === 'true'
 
-const activePage = ref<'dashboard' | 'products' | 'admin' | 'proforma' | 'receipts' | 'deliveries'>('dashboard')
+const activePage = ref<'dashboard' | 'products' | 'admin' | 'proforma' | 'receipts' | 'deliveries' | 'cash'>('dashboard')
 
 defineProps<{
   fullName: string | null
@@ -167,6 +168,7 @@ onMounted(() => {
   </button>
   <button v-if="adminEnabled && !adminDemo && role === 'owner'" :aria-current="activePage === 'receipts' ? 'page' : undefined" @click="activePage = 'receipts'">Reçus</button>
   <button v-if="adminEnabled && !adminDemo && role === 'owner'" :aria-current="activePage === 'deliveries' ? 'page' : undefined" @click="activePage = 'deliveries'">Bordereaux de livraison</button>
+  <button v-if="adminEnabled && !adminDemo && role === 'owner'" :aria-current="activePage === 'cash' ? 'page' : undefined" @click="activePage = 'cash'">Caisses et trésorerie</button>
 </nav>
 
       <div class="sidebar-footer">
@@ -193,6 +195,7 @@ onMounted(() => {
     <ProformaView :sime-logo="logoUrl" :history-scope="profileId" v-else-if="activePage === 'proforma' && adminEnabled && role === 'owner'" />
     <ReceiptView v-else-if="activePage === 'receipts' && adminEnabled && !adminDemo && role === 'owner'" />
     <DeliveryView v-else-if="activePage === 'deliveries' && adminEnabled && !adminDemo && role === 'owner'" />
+    <CashView v-else-if="activePage === 'cash' && adminEnabled && !adminDemo && role === 'owner'" />
     <EntitiesView v-else-if="activePage === 'admin' && adminEnabled && !adminDemo && role === 'owner'" />
 
     <template v-else>
