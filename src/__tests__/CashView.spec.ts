@@ -4,6 +4,7 @@ import CashView from '../components/admin/CashView.vue'
 const {listEntities,cashAccounts,addCashAccount,changeCashThreshold,cashJournal,cashDebts,submitCash,decideCash,cashRelated}=vi.hoisted(()=>({listEntities:vi.fn(),cashAccounts:vi.fn(),addCashAccount:vi.fn(),changeCashThreshold:vi.fn(),cashJournal:vi.fn(),cashDebts:vi.fn(),submitCash:vi.fn(),decideCash:vi.fn(),cashRelated:vi.fn()}))
 vi.mock('../lib/adminEntities',()=>({listEntities}))
 vi.mock('../lib/cashRemote',()=>({cashAccounts,addCashAccount,changeCashThreshold,cashJournal,cashDebts,submitCash,decideCash,cashRelated}))
+vi.mock('../lib/cashProofRemote',()=>({listCashProofs:vi.fn(),addCashProof:vi.fn(),downloadCashProof:vi.fn(),currentCashMove:vi.fn(),listCashCounts:vi.fn(),recordCashCount:vi.fn()}))
 describe('Interface de caisse',()=>{
  it('affiche la sortie initiale et préremplit le remboursement lié sans perdre son historique',async()=>{
   listEntities.mockResolvedValue([{code:'SIME',name:'SIME',is_active:true},{code:'SUTRA',name:'LE SUTRA',is_active:true}])

@@ -1,3 +1,4 @@
+import {cashSheetDocument,cashSheetFields,cashSheetStatus,type CashSheet} from './cashProof'
 import { zipSync, strToU8 } from 'fflate'
 import { jsPDF } from 'jspdf'
 import type { EntityDraft } from './adminEntities'
@@ -25,7 +26,7 @@ const hex = (value:string,fallback:string) => /^#[0-9a-f]{6}$/i.test(value)?valu
 const ns = ' xmlns:w="'+w+'" xmlns:r="'+r+'" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'
 
 /** Native editable OOXML paragraphs, tables and images; no HTML disguised as Word. */
-export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, demo=false, brand?: DocumentBrand, receipt?:{draft:ReceiptDraft;issued:boolean},delivery?:{draft:DeliveryDraft;status?:DeliveryStatus}): Uint8Array<ArrayBuffer> {
+export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, demo=false, brand?: DocumentBrand, receipt?:{draft:ReceiptDraft;issued:boolean},delivery?:{draft:DeliveryDraft;status?:DeliveryStatus},cash?:CashSheet): Uint8Array<ArrayBuffer> {
   const totals=validateProforma(draft)
   if (!entity.name.trim()) throw new Error('Le nom de l’entité est obligatoire.')
   const files: Record<string,Uint8Array>={}
@@ -56,7 +57,7 @@ export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, de
     (entity.code==='SIME'&&entity.logo_data&&entity.name==='SIME'?'':para(entity.name,{size:28,bold:true,color:accent}))+
     (brand?.subtitle?para(brand.subtitle,{size:17}):'')+(entity.header_text?para(entity.header_text,{size:17}):'')
   const type=(brand?.activities??[]).map(a=>para(a+' •',{size:16,right:true,color:accent})).join('')+
-    para(delivery?'LIVRAISON':receipt?'REÇU':'PRO FORMA',{bold:true,size:30,color:accent,right:true})+para(demo?'BROUILLON DE TEST':delivery?deliveryStatusLabel(delivery.status):receipt?.issued?'PAIEMENT REÇU':'BROUILLON',{size:16,right:true,color:accent})
+    para(cash?'CAISSE':delivery?'LIVRAISON':receipt?'REÇU':'PRO FORMA',{bold:true,size:30,color:accent,right:true})+para(demo?'BROUILLON DE TEST':cash?cashSheetStatus(cash):delivery?deliveryStatusLabel(delivery.status):receipt?.issued?'PAIEMENT REÇU':'BROUILLON',{size:16,right:true,color:accent})
   add('word/header1.xml',xml('<w:hdr'+ns+'>'+table([6800,3400],[row([cell(identity,6800),cell(type,3400)])])+para('',{after:0})+'</w:hdr>'))
   const groups=(brand?.footer??[]).filter(g=>g.lines.some(l=>l.text.trim())).map(g=>para(g.title,{bold:true,color:accent,size:15})+g.lines.filter(l=>l.text.trim()).map(l=>para(iconLabels[resolveContactIcon(l)]+' : '+l.text,{size:14,after:25})).join(''))
   if(brand?.partnerLogo) groups.push(para('PARTENAIRE',{bold:true,color:accent,size:15})+picture(brand.partnerLogo,30,10,footerRels)+para(brand.partnerCaption??'',{size:14}))
@@ -78,7 +79,7 @@ export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, de
   body.push(summary('NET À PAYER',money(totals.total),true))
   if(draft.notes.trim()) body.push(row([cell(para('CONDITIONS ET OBSERVATIONS',{bold:true,keep:true})+para(draft.notes,{keep:true}),width,undefined,n)]))
   body.push(row([cell(para('Signature et cachet',{right:true,after:600}),width,undefined,n)]))
-  const info=table([6100,4100],[row([cell(para(delivery?'DESTINATAIRE':receipt?'REÇU DE':'CLIENT',{bold:true,size:16,keep:true})+para(draft.customer,{bold:true,keep:true}),6100,light),cell(para('DATE · '+draft.date.split('-').reverse().join('/'),{size:17,keep:true})+para('RÉFÉRENCE',{bold:true,size:16,keep:true})+para(draft.reference||'—',{size:17,keep:true}),4100,light)])])
+  const info=table([6100,4100],[row([cell(para(cash?'BÉNÉFICIAIRE':delivery?'DESTINATAIRE':receipt?'REÇU DE':'CLIENT',{bold:true,size:16,keep:true})+para(draft.customer,{bold:true,keep:true}),6100,light),cell(para('DATE · '+draft.date.split('-').reverse().join('/'),{size:17,keep:true})+para('RÉFÉRENCE',{bold:true,size:16,keep:true})+para(draft.reference||'—',{size:17,keep:true}),4100,light)])])
   // Word adapts the page breaks; keepNext joins the final article to the totals.
   let content=para(draft.title,{size:28,bold:true,keep:true,after:120})+info+para('',{keep:true,after:80})+table(cols,[head,...body])+para('',{after:0})
   if(receipt){
@@ -94,6 +95,10 @@ export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, de
     for(const [label,value] of closing)details.push(row([cell(para(label+': '+value,{keep:true}),10200,undefined,3)]))
     details.push(row([cell(para('Remis par : '+d.deliveredBy,{after:0})+para('Signature et cachet',{after:600}),6500),cell(para('Reçu par : '+(d.receivedBy||'________________'),{after:0})+para('Signature et cachet',{after:600}),3700,undefined,2)]))
     content=para(d.title,{size:28,bold:true,keep:true})+info+para('',{keep:true})+table(widths,[header,...details])+para('',{after:0})
+  }
+  if(cash){
+    const fields=cashSheetFields(cash)
+    content=para(draft.title,{size:28,bold:true,keep:true})+info+para('',{keep:true})+table([3000,7200],fields.map(([k,v])=>row([cell(para(k,{bold:true,keep:true}),3000,light),cell(para(v,{keep:k===fields[fields.length-1]![0]}),7200)])))+table([5100,5100],[row([cell(para('Signature de l’émetteur : '+cash.move.sender,{after:650}),5100),cell(para('Signature du réceptionnaire : '+cash.move.receiver,{after:650}),5100)])])
   }
   add('word/document.xml',xml('<w:document'+ns+'><w:body>'+content+'<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/><w:footerReference w:type="default" r:id="rIdFooter"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="3200" w:right="853" w:bottom="3000" w:left="853" w:header="450" w:footer="450" w:gutter="0"/></w:sectPr></w:body></w:document>'))
   add('word/_rels/document.xml.rels',relationships(docRels))
@@ -135,4 +140,13 @@ export function downloadDeliveryWord(entity:EntityDraft,draft:DeliveryDraft,demo
  const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}))
  const link=document.createElement('a');link.href=url;link.download=draft.reference+'.docx'
  document.body.appendChild(link);try{link.click()}finally{link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000)}
+}
+
+export function createCashSheetWord(entity:EntityDraft,sheet:CashSheet,brand?:DocumentBrand){
+ return createProformaWord(entity,cashSheetDocument(sheet),false,brand,undefined,undefined,sheet)
+}
+export function downloadCashSheetWord(entity:EntityDraft,sheet:CashSheet,brand?:DocumentBrand){
+ const url=URL.createObjectURL(new Blob([createCashSheetWord(entity,sheet,brand)],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}))
+ const a=document.createElement('a');a.href=url;a.download='FICHE-'+sheet.move.reference+'.docx';document.body.appendChild(a)
+ try{a.click()}finally{a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000)}
 }

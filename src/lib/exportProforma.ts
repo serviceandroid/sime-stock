@@ -1,3 +1,4 @@
+import {cashSheetDocument,cashSheetFields,cashSheetStatus,type CashSheet} from './cashProof'
 import sansRegular from '../assets/fonts/DejaVuSans.ttf?inline'
 import sansBold from '../assets/fonts/DejaVuSans-Bold.ttf?inline'
 import serifBold from '../assets/fonts/DejaVuSerif-Bold.ttf?inline'
@@ -43,7 +44,7 @@ export function createDeliveryPdf(entity:EntityDraft,draft:DeliveryDraft,demo=fa
   if(!standard&&!compact)throw new Error('Le dernier article et les signatures ne tiennent pas ensemble. Raccourcissez les observations ou coordonnées.')
   return !standard?compact!:compact&&compact.getNumberOfPages()<standard.getNumberOfPages()?compact:standard
 }
-function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: boolean, brand: DocumentBrand | undefined, compact: boolean, receipt?:{draft:ReceiptDraft;issued:boolean}, delivery?:{draft:DeliveryDraft;status?:DeliveryStatus}) {
+function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: boolean, brand: DocumentBrand | undefined, compact: boolean, receipt?:{draft:ReceiptDraft;issued:boolean}, delivery?:{draft:DeliveryDraft;status?:DeliveryStatus}, cash?:CashSheet) {
   const totals = validateProforma(draft)
   if (!entity.name.trim()) throw new Error('Le nom de l’entité est obligatoire.')
   const doc = new jsPDF()
@@ -125,15 +126,15 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
       })
     }
     doc.roundedRect(131, badgeY, 64, 19, 2, 2, 'F')
-    write(delivery?'LIVRAISON':receipt?'REÇU':'PRO FORMA', 136, badgeY+8, 15, onAccent, true)
-    write(demo ? 'BROUILLON DE TEST' : delivery ? deliveryStatusLabel(delivery.status) : receipt?.issued ? 'PAIEMENT REÇU' : 'BROUILLON', 136, badgeY+14, 7, onAccent, true)
+    write(cash?'CAISSE':delivery?'LIVRAISON':receipt?'REÇU':'PRO FORMA', 136, badgeY+8, 15, onAccent, true)
+    write(demo ? 'BROUILLON DE TEST' : cash ? cashSheetStatus(cash) : delivery ? deliveryStatusLabel(delivery.status) : receipt?.issued ? 'PAIEMENT REÇU' : 'BROUILLON', 136, badgeY+14, 7, onAccent, true)
     doc.setDrawColor('#dbe4eb')
     doc.setLineWidth(0.35)
     doc.line(15, separatorY, 195, separatorY)
     write(title, 15, titleY, 15, ink, true)
     doc.setFillColor(brand?.light ?? '#f0f5f8')
     doc.roundedRect(15, infoY, 180, infoH, 2, 2, 'F')
-    write(delivery?'DESTINATAIRE':receipt?'REÇU DE':'CLIENT', 20, infoY + 6, 8, '#52657a', true)
+    write(cash?'BÉNÉFICIAIRE':delivery?'DESTINATAIRE':receipt?'REÇU DE':'CLIENT', 20, infoY + 6, 8, '#52657a', true)
     write(customer, 20, infoY + 12, 10, ink, true)
     write('DATE  ·  ' + draft.date.split('-').reverse().join('/'), 130, infoY + 6, 9, ink, true)
     write('RÉFÉRENCE', 130, infoY + 12, 8, '#52657a', true)
@@ -163,7 +164,23 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
   }
   // Le pied de tableau est réservé sur la dernière page uniquement.
   // AutoTable déplace la dernière ligne avec ce bloc si la place manque.
-  if(receipt) {
+  if(cash) {
+    const fields=cashSheetFields(cash)
+    const table=__createTable(doc,{...shared,columnStyles:{0:{cellWidth:49},1:{cellWidth:131}},head:[['INFORMATION','DÉTAIL']],body:fields.map(([k,v])=>k==='MONTANT'?[{content:k,styles:{fillColor:accent,textColor:onAccent,fontStyle:'bold'}},{content:clean(v),styles:{fillColor:accent,textColor:onAccent,fontStyle:'bold'}}]:[k,clean(v)]),showFoot:'lastPage',foot:[[{content:'',colSpan:2,styles:{minCellHeight:compact?29:36,fillColor:'#ffffff',textColor:ink}}]],didDrawCell:({section,cell})=>{
+      if(section!=='foot')return
+      const half=cell.width/2
+      const labels=[['Signature de l’émetteur',cash.move.sender],['Signature du réceptionnaire',cash.move.receiver]]
+      labels.forEach(([label,person],i)=>{
+        const x=cell.x+half*i+2,y=cell.y+5
+        write(label!,x,y,9,ink,true)
+        write(split(person!,half-6,8),x,y+5,8)
+        doc.setDrawColor('#cbd5dc');doc.line(x,cell.y+cell.height-3,x+half-6,cell.y+cell.height-3)
+      })
+    }})
+    const last=table.body[table.body.length-1]!
+    if(table.getHeadHeight(table.columns)+last.height+table.getFootHeight(table.columns)>297-top-bottom-.1)return null
+    __drawTable(doc,table)
+  } else if(receipt) {
     const d=receipt.draft, result=validateReceipt(d)
     const table=__createTable(doc,{...shared,columnStyles:{0:{cellWidth:51},1:{cellWidth:129}},head:[['INFORMATION','DÉTAIL']],body:[
       ['Motif du paiement',clean(d.reason)],
@@ -283,4 +300,13 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
     if (brand?.code !== 'SIME') doc.rect(0, 294, 210, 3, 'F')
   }
   return doc
+}
+
+export function createCashSheetPdf(entity:EntityDraft,sheet:CashSheet,brand?:DocumentBrand){
+ const d=cashSheetDocument(sheet)
+ const standard=renderProformaPdf(entity,d,false,brand,false,undefined,undefined,sheet)
+ if(standard?.getNumberOfPages()===1)return standard
+ const compact=renderProformaPdf(entity,d,false,brand,true,undefined,undefined,sheet)
+ if(!standard&&!compact)throw new Error('La fiche ne tient pas dans cette mise en page.')
+ return !standard?compact!:compact&&compact.getNumberOfPages()<standard.getNumberOfPages()?compact:standard
 }
