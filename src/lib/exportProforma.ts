@@ -5,6 +5,7 @@ import { jsPDF } from 'jspdf'
 import { __createTable, __drawTable, type UserOptions } from 'jspdf-autotable'
 import { resolveContactIcon, type DocumentBrand, type ContactIcon } from './documentBrand'
 import type { EntityDraft } from './adminEntities'
+import {deliveryAsDocument,deliveryStatusLabel,validateDelivery,type DeliveryDraft,type DeliveryStatus} from './delivery'
 import {validateReceipt, type ReceiptDraft} from './receipt'
 import { money, validateProforma, hasArticleImages, type ProformaDraft } from './proforma'
 
@@ -33,7 +34,16 @@ export function createReceiptPdf(entity:EntityDraft, receipt:ReceiptDraft, demo=
   if(!doc)throw new Error('Le reçu ne tient pas sur une page. Raccourcissez les coordonnées ou observations.')
   return doc
 }
-function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: boolean, brand: DocumentBrand | undefined, compact: boolean, receipt?:{draft:ReceiptDraft;issued:boolean}) {
+export function createDeliveryPdf(entity:EntityDraft,draft:DeliveryDraft,demo=false,brand?:DocumentBrand,status?:DeliveryStatus){
+  validateDelivery(draft)
+  const d=deliveryAsDocument(draft), context={draft,status}
+  const standard=renderProformaPdf(entity,d,demo,brand,false,undefined,context)
+  if(standard?.getNumberOfPages()===1)return standard
+  const compact=renderProformaPdf(entity,d,demo,brand,true,undefined,context)
+  if(!standard&&!compact)throw new Error('Le dernier article et les signatures ne tiennent pas ensemble. Raccourcissez les observations ou coordonnées.')
+  return !standard?compact!:compact&&compact.getNumberOfPages()<standard.getNumberOfPages()?compact:standard
+}
+function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: boolean, brand: DocumentBrand | undefined, compact: boolean, receipt?:{draft:ReceiptDraft;issued:boolean}, delivery?:{draft:DeliveryDraft;status?:DeliveryStatus}) {
   const totals = validateProforma(draft)
   if (!entity.name.trim()) throw new Error('Le nom de l’entité est obligatoire.')
   const doc = new jsPDF()
@@ -115,22 +125,22 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
       })
     }
     doc.roundedRect(131, badgeY, 64, 19, 2, 2, 'F')
-    write(receipt?'REÇU':'PRO FORMA', 136, badgeY+8, 15, onAccent, true)
-    write(demo ? 'BROUILLON DE TEST' : receipt?.issued ? 'PAIEMENT REÇU' : 'BROUILLON', 136, badgeY+14, 7, onAccent, true)
+    write(delivery?'LIVRAISON':receipt?'REÇU':'PRO FORMA', 136, badgeY+8, 15, onAccent, true)
+    write(demo ? 'BROUILLON DE TEST' : delivery ? deliveryStatusLabel(delivery.status) : receipt?.issued ? 'PAIEMENT REÇU' : 'BROUILLON', 136, badgeY+14, 7, onAccent, true)
     doc.setDrawColor('#dbe4eb')
     doc.setLineWidth(0.35)
     doc.line(15, separatorY, 195, separatorY)
     write(title, 15, titleY, 15, ink, true)
     doc.setFillColor(brand?.light ?? '#f0f5f8')
     doc.roundedRect(15, infoY, 180, infoH, 2, 2, 'F')
-    write(receipt?'REÇU DE':'CLIENT', 20, infoY + 6, 8, '#52657a', true)
+    write(delivery?'DESTINATAIRE':receipt?'REÇU DE':'CLIENT', 20, infoY + 6, 8, '#52657a', true)
     write(customer, 20, infoY + 12, 10, ink, true)
     write('DATE  ·  ' + draft.date.split('-').reverse().join('/'), 130, infoY + 6, 9, ink, true)
     write('RÉFÉRENCE', 130, infoY + 12, 8, '#52657a', true)
     write(reference, 130, infoY + 17, 9)
   }
   const visualColumn = hasArticleImages(draft)
-  const columnCount = visualColumn ? 6 : 5
+  const columnCount = delivery?3:visualColumn ? 6 : 5
   const rows = draft.lines.map((line, i) => [
     ...(visualColumn ? [{ content: '', styles: { minCellHeight: line.image_data ? (compact ? 18 : 24) : 0 } }] : []),
     clean(line.description), clean(line.unit), String(line.quantity), money(line.unitPrice), money(totals.amounts[i]!)
@@ -147,7 +157,7 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
     styles: { font: 'BrandSans', fontSize: 9, overflow: 'linebreak', cellPadding: compact ? 2 : 3, textColor: ink },
     headStyles: { fillColor: accent, textColor: onAccent, fontStyle: 'bold' },
     alternateRowStyles: { fillColor: brand?.light ?? '#f4f7fa' },
-    columnStyles: visualColumn ? {0:{cellWidth:23},1:{cellWidth:52},2:{cellWidth:18},3:{cellWidth:13,halign:'right'},4:{cellWidth:37,halign:'right'},5:{cellWidth:37,halign:'right'}} : { 0: { cellWidth: 65 }, 1: { cellWidth: 20 }, 2: { cellWidth: 15, halign: 'right' }, 3: { cellWidth: 40, halign: 'right' }, 4: { cellWidth: 40, halign: 'right' } },
+    columnStyles: delivery?{0:{cellWidth:115},1:{cellWidth:35},2:{cellWidth:30,halign:'right'}}:visualColumn ? {0:{cellWidth:23},1:{cellWidth:52},2:{cellWidth:18},3:{cellWidth:13,halign:'right'},4:{cellWidth:37,halign:'right'},5:{cellWidth:37,halign:'right'}} : { 0: { cellWidth: 65 }, 1: { cellWidth: 20 }, 2: { cellWidth: 15, halign: 'right' }, 3: { cellWidth: 40, halign: 'right' }, 4: { cellWidth: 40, halign: 'right' } },
     rowPageBreak: 'avoid',
     willDrawPage: paintHeader,
   }
@@ -171,8 +181,8 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
   } else {
   const table = __createTable(doc, {
     ...shared,
-    head: [[...(visualColumn ? ['Visuel'] : []), 'Désignation', 'Unité', 'Qté', 'Prix unitaire', 'Montant']],
-    body: rows,
+    head: [delivery?['Désignation','Unité','Quantité']:[...(visualColumn ? ['Visuel'] : []), 'Désignation', 'Unité', 'Qté', 'Prix unitaire', 'Montant']],
+    body: delivery?delivery.draft.lines.map(l=>[clean(l.description),clean(l.unit),String(l.quantity)]):rows,
     didDrawCell: ({section,row,column,cell}) => {
       if(!visualColumn || section !== 'body' || column.index !== 0 || row.index < 0 || row.index >= draft.lines.length) return
       const photo = photos[row.index]
@@ -183,7 +193,12 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
     },
     showFoot: 'lastPage',
     footStyles: { fontStyle: 'normal' },
-    foot: [
+    foot: delivery?[
+      ...(delivery.draft.address.trim()?[[{content:'Lieu de livraison : '+clean(delivery.draft.address),colSpan:3,styles:{fillColor:'#ffffff'}}]]:[]),
+      ...(delivery.draft.orderReference.trim()?[[{content:'Référence liée : '+clean(delivery.draft.orderReference),colSpan:3,styles:{fillColor:'#ffffff'}}]]:[]),
+      ...(draft.notes.trim()?[[{content:'Observations : '+clean(draft.notes),colSpan:3,styles:{fillColor:'#ffffff'}}]]:[]),
+      [{content:'Remis par : '+clean(delivery.draft.deliveredBy)+'\nSignature et cachet',styles:{minCellHeight:compact?19:27,fillColor:'#ffffff'}},{content:'Reçu par : '+clean(delivery.draft.receivedBy||'________________')+'\nSignature et cachet',colSpan:2,styles:{minCellHeight:compact?19:27,fillColor:'#ffffff'}}]
+    ]:[
       [{ content: 'Sous-total', colSpan: columnCount - 1, styles: { halign: 'right', fillColor: '#ffffff' } }, { content: money(totals.subtotal), styles: { halign: 'right', fillColor: '#ffffff' } }],
       ...(draft.discountRate ? [[{ content: 'Remise (' + draft.discountRate + ' %)', colSpan: columnCount - 1, styles: { halign: 'right' as const, fillColor: '#ffffff' } }, { content: '- ' + money(totals.discount), styles: { halign: 'right' as const, fillColor: '#ffffff' } }]] : []),
       ...(draft.taxEnabled ? [[{ content: 'TVA (' + draft.taxRate + ' %)', colSpan: columnCount - 1, styles: { halign: 'right' as const, fillColor: '#ffffff' } }, { content: money(totals.tax), styles: { halign: 'right' as const, fillColor: '#ffffff' } }]] : []),
