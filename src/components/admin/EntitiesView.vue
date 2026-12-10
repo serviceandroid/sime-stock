@@ -111,7 +111,7 @@ onMounted(load)
 .panel { min-width:0; background:white; border:1px solid #dce4ec; padding:16px; border-radius:12px; }
 h2 { font-size:17px; margin:0 0 14px; }
 .entity { text-align:left; background:#f0f4f8; color:#173f65; margin-bottom:10px; display:grid; gap:4px; }
-.entity.current { background:#173f65; color:white; }
+.entity.current, .entity:not(:disabled):hover, .entity:not(:disabled):focus-visible { background:#173f65; color:white; }
 .entity small { font-weight:400; }
 fieldset { border:0; margin:0; padding:0; min-width:0; display:grid; gap:12px; }
 label { display:grid; gap:5px; }

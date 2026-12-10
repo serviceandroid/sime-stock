@@ -5,6 +5,7 @@ import { jsPDF } from 'jspdf'
 import { __createTable, __drawTable, type UserOptions } from 'jspdf-autotable'
 import { resolveContactIcon, type DocumentBrand, type ContactIcon } from './documentBrand'
 import type { EntityDraft } from './adminEntities'
+import {validateReceipt, type ReceiptDraft} from './receipt'
 import { money, validateProforma, hasArticleImages, type ProformaDraft } from './proforma'
 
 function clean(text: string) {
@@ -25,7 +26,14 @@ export function createProformaPdf(entity: EntityDraft, draft: ProformaDraft, dem
   return compact && compact.getNumberOfPages() < standard.getNumberOfPages() ? compact : standard
 }
 
-function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: boolean, brand: DocumentBrand | undefined, compact: boolean) {
+export function createReceiptPdf(entity:EntityDraft, receipt:ReceiptDraft, demo=false, brand?:DocumentBrand, issued=false) {
+  validateReceipt(receipt)
+  const d:ProformaDraft={title:'Reçu de paiement',customer:receipt.customer,date:receipt.date,reference:receipt.reference,notes:'',lines:[{description:receipt.reason,unit:'unité',quantity:1,unitPrice:0}],discountRate:0,taxEnabled:false,taxRate:0,includeImages:false}
+  const doc=renderProformaPdf(entity,d,demo,brand,false,{draft:receipt,issued})??renderProformaPdf(entity,d,demo,brand,true,{draft:receipt,issued})
+  if(!doc)throw new Error('Le reçu ne tient pas sur une page. Raccourcissez les coordonnées ou observations.')
+  return doc
+}
+function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: boolean, brand: DocumentBrand | undefined, compact: boolean, receipt?:{draft:ReceiptDraft;issued:boolean}) {
   const totals = validateProforma(draft)
   if (!entity.name.trim()) throw new Error('Le nom de l’entité est obligatoire.')
   const doc = new jsPDF()
@@ -107,15 +115,15 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
       })
     }
     doc.roundedRect(131, badgeY, 64, 19, 2, 2, 'F')
-    write('PRO FORMA', 136, badgeY+8, 15, onAccent, true)
-    write(demo ? 'BROUILLON DE TEST' : 'BROUILLON', 136, badgeY+14, 7, onAccent, true)
+    write(receipt?'REÇU':'PRO FORMA', 136, badgeY+8, 15, onAccent, true)
+    write(demo ? 'BROUILLON DE TEST' : receipt?.issued ? 'PAIEMENT REÇU' : 'BROUILLON', 136, badgeY+14, 7, onAccent, true)
     doc.setDrawColor('#dbe4eb')
     doc.setLineWidth(0.35)
     doc.line(15, separatorY, 195, separatorY)
     write(title, 15, titleY, 15, ink, true)
     doc.setFillColor(brand?.light ?? '#f0f5f8')
     doc.roundedRect(15, infoY, 180, infoH, 2, 2, 'F')
-    write('CLIENT', 20, infoY + 6, 8, '#52657a', true)
+    write(receipt?'REÇU DE':'CLIENT', 20, infoY + 6, 8, '#52657a', true)
     write(customer, 20, infoY + 12, 10, ink, true)
     write('DATE  ·  ' + draft.date.split('-').reverse().join('/'), 130, infoY + 6, 9, ink, true)
     write('RÉFÉRENCE', 130, infoY + 12, 8, '#52657a', true)
@@ -145,6 +153,22 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
   }
   // Le pied de tableau est réservé sur la dernière page uniquement.
   // AutoTable déplace la dernière ligne avec ce bloc si la place manque.
+  if(receipt) {
+    const d=receipt.draft, result=validateReceipt(d)
+    const table=__createTable(doc,{...shared,columnStyles:{0:{cellWidth:51},1:{cellWidth:129}},head:[['INFORMATION','DÉTAIL']],body:[
+      ['Motif du paiement',clean(d.reason)],
+      ['Mode de paiement',d.method],
+      ...(d.paymentReference.trim()?[['Référence de paiement',clean(d.paymentReference)]]:[]),
+      [{content:'MONTANT REÇU',styles:{fillColor:accent,textColor:onAccent,fontStyle:'bold'}},{content:money(d.amount),styles:{fillColor:accent,textColor:onAccent,fontStyle:'bold',halign:'right'}}],
+      ['Montant en lettres',result.words],
+      ['Reçu par',clean(d.receivedBy)],
+      ...(d.notes.trim()?[['Observations',clean(d.notes)]]:[]),
+      [{content:'Signature et cachet du réceptionnaire',colSpan:2,styles:{halign:'right',minCellHeight:compact?15:22,fillColor:'#ffffff'}}]
+    ]})
+    const height=table.getHeadHeight(table.columns)+table.body.reduce((sum,row)=>sum+row.height,0)
+    if(height>doc.internal.pageSize.getHeight()-top-bottom-0.1)return null
+    __drawTable(doc,table)
+  } else {
   const table = __createTable(doc, {
     ...shared,
     head: [[...(visualColumn ? ['Visuel'] : []), 'Désignation', 'Unité', 'Qté', 'Prix unitaire', 'Montant']],
@@ -174,6 +198,7 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
   const finalBlockHeight = table.getHeadHeight(table.columns) + lastRow.height + table.getFootHeight(table.columns)
   if (finalBlockHeight > doc.internal.pageSize.getHeight() - top - bottom - 0.1) return null
   __drawTable(doc, table)
+  }
   function drawContactIcon(icon: ContactIcon, x: number, y: number) {
     // Pictogrammes vectoriels compacts (2,1 mm), indépendants du texte.
     const scale = .55
