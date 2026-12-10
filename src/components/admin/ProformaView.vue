@@ -5,6 +5,7 @@ import { defaultBrand, draftReference, newReferenceToken, iconLabels, iconPaths,
 import { calculateProforma, money, newLine, newProforma, hasArticleImages, readArticleImage, type ProformaLine } from '../../lib/proforma'
 
 import { loadHistory, persistHistory, saveSnapshot, statuses, type SavedProforma, type ProformaStatus } from '../../lib/proformaHistory'
+import { listRemoteHistory, readRemoteDocument, saveRemoteDocument, historyPageSize, type HistoryItem } from '../../lib/proformaRemote'
 import { searchArticles, catalogueLine, cataloguePhoto, type CatalogueArticle } from '../../lib/proformaCatalogue'
 import type { Variant } from '../../lib/exportCatalogue'
 
@@ -23,6 +24,27 @@ const exporting = ref(false)
 const history = ref<SavedProforma[]>([])
 const historyOpen = ref(false)
 const historyReady = ref(false)
+const historyBusy = ref(false)
+const remoteItems = ref<HistoryItem[]>([])
+const remotePage = ref(1)
+const remoteTotal = ref(0)
+const editingVersion = ref<string|null>(null)
+async function refreshHistory(page=1) {
+  if(demo || historyBusy.value) return
+  historyBusy.value=true
+  error.value=''
+  try {
+    const result=await listRemoteHistory(page,historyFilter.value,historyStatus.value)
+    remoteItems.value=result.items;remoteTotal.value=result.total;remotePage.value=page
+    historyReady.value=true
+  } catch(e) {error.value=e instanceof Error?e.message:'Historique indisponible.'}
+  finally {historyBusy.value=false}
+}
+const visibleHistory = computed<HistoryItem[]>(()=>demo?filteredHistory.value.map(r=>({id:r.id,reference:r.draft.reference,entity_name:r.entity.name,customer:r.draft.customer,document_date:r.draft.date,status:r.status,total:r.total,updated_at:r.updatedAt})):remoteItems.value)
+async function toggleHistory() {
+  historyOpen.value=!historyOpen.value
+  if(historyOpen.value&&!demo) await refreshHistory()
+}
 const historyFilter = ref('')
 const historyStatus = ref('')
 const editingId = ref<string|null>(null)
@@ -60,10 +82,18 @@ async function addCatalogue(article: CatalogueArticle, variant?: Variant) {
   else target.lines.push(line)
   if(variant?.current_price==null) catalogueError.value+=' Prix absent du catalogue : renseignez-le manuellement.'
 }
-function storeDocument() {
-  if(!demo || !historyReady.value || !entity.value || imageBusy.value || logoBusy.value || exporting.value) return
+async function storeDocument() {
+  if(historyBusy.value || !historyReady.value || !entity.value || imageBusy.value || logoBusy.value || exporting.value) return
   error.value='';notice.value=''
   try {
+    if(!demo) {
+      historyBusy.value=true
+      const record=saveSnapshot([],entity.value,brand.value,draft.value,status.value,editingId.value)
+      const updatedAt=await saveRemoteDocument(record,editingVersion.value)
+      editingId.value=record.id; editingVersion.value=updatedAt;automaticReference.value=false
+      notice.value='Pro forma enregistrée dans l’historique partagé.'
+      return
+    }
     const previous=loadHistory(historyScope)
     const record=saveSnapshot(previous,entity.value,brand.value,draft.value,status.value,editingId.value)
     const next=[record,...previous.filter(r=>r.id!==record.id)]
@@ -72,24 +102,40 @@ function storeDocument() {
     automaticReference.value=false
     notice.value='Pro forma enregistrée dans l’historique local de test.'
   } catch(e) { error.value=e instanceof Error?e.message:'Enregistrement impossible.' }
+  finally {historyBusy.value=false}
 }
-function openDocument(record:SavedProforma) {
-  if(imageBusy.value||logoBusy.value||exporting.value) return
+async function openDocument(item:HistoryItem) {
+  if(historyBusy.value||imageBusy.value||logoBusy.value||exporting.value) return
   if(!window.confirm('Ouvrir cette pro forma ? Les modifications non enregistrées du document courant seront perdues.')) return
+  let record:SavedProforma
+  if(demo) {
+    const local=history.value.find(r=>r.id===item.id)
+    if(!local) return
+    record=local
+  } else {
+    historyBusy.value=true
+    try {record=await readRemoteDocument(item.id)}
+    catch(e) {error.value=e instanceof Error?e.message:'Document indisponible.';return}
+    finally {historyBusy.value=false}
+  }
   const copy=JSON.parse(JSON.stringify(record)) as SavedProforma
   const index=entities.value.findIndex(e=>e.code===copy.entity.code)
-  if(index<0) {error.value='Entité indisponible.';return}
-  automaticReference.value=false; selected.value=copy.entity.code;entities.value[index]=copy.entity
+  if(index<0) {
+    if(demo) {error.value='Entité indisponible.';return}
+    entities.value.push(copy.entity)
+  } else entities.value[index]=copy.entity
+  automaticReference.value=false; selected.value=copy.entity.code
   brands.value[copy.entity.code]=copy.brand ?? defaultBrand(copy.entity.code)
   logoTouched.add(copy.entity.code)
-  draft.value=copy.draft;editingId.value=copy.id;status.value=copy.status
+  draft.value=copy.draft;editingId.value=copy.id;editingVersion.value=copy.updatedAt;status.value=copy.status
   historyOpen.value=false;error.value='';notice.value='Document ouvert.'
 }
 function startNew() {
-  if(imageBusy.value||logoBusy.value||exporting.value) return
+  if(historyBusy.value||imageBusy.value||logoBusy.value||exporting.value) return
   if(!window.confirm('Créer une nouvelle pro forma ? Les modifications non enregistrées seront perdues.')) return
   entities.value=JSON.parse(JSON.stringify(originalEntities));brands.value=JSON.parse(JSON.stringify(originalBrands));logoTouched.clear();useSimeLogo()
-  draft.value=newProforma();editingId.value=null;status.value='Brouillon';token.value=newReferenceToken();automaticReference.value=true
+  if(!entities.value.some(e=>e.code===selected.value)) selected.value=entities.value[0]?.code??''
+  draft.value=newProforma();editingId.value=null;editingVersion.value=null;status.value='Brouillon';token.value=newReferenceToken();automaticReference.value=true
   error.value='';notice.value='';historyOpen.value=false
 }
 
@@ -139,7 +185,7 @@ onMounted(async () => {
     if(demo) {
       try { history.value=loadHistory(historyScope); historyReady.value=true }
       catch { error.value='Historique local indisponible. Vous pouvez toujours exporter le PDF.' }
-    }
+    } else { await refreshHistory() }
   } catch { error.value = 'Les entités sont indisponibles. Vérifiez la base de test.' }
   finally { loading.value = false }
 })
@@ -174,7 +220,7 @@ function removeLogo() {
   entity.value.logo_data = null
 }
 async function exportWord() {
-  if (exporting.value || logoBusy.value || imageBusy.value) return
+  if (historyBusy.value || exporting.value || logoBusy.value || imageBusy.value) return
   exporting.value = true
   error.value = ''
   try {
@@ -184,7 +230,7 @@ async function exportWord() {
   } catch (e) { error.value = e instanceof Error ? e.message : 'Export impossible.' } finally { exporting.value = false }
 }
 async function exportPdf() {
-  if (exporting.value || logoBusy.value || imageBusy.value) return
+  if (historyBusy.value || exporting.value || logoBusy.value || imageBusy.value) return
   exporting.value = true
   error.value = ''
   try {
@@ -199,25 +245,32 @@ async function exportPdf() {
   <section class="proforma">
     <header><p class="eyebrow">GESTION ADMINISTRATIVE</p><h1>Créer une pro forma</h1><p>Préparation et export de brouillons administratifs. Aucun paiement ni mouvement de stock.</p></header>
     <p v-if="demo" class="demo" role="status">MODE DÉMONSTRATION — aucune écriture administrative dans Supabase. Historique local ; catalogue existant en lecture seule. Utilisez des clients fictifs.</p>
-    <div v-if="demo && historyReady" class="history-toolbar">
-      <button type="button" class="light compact" @click="historyOpen=!historyOpen">{{ historyOpen?'Fermer':'Historique local' }} ({{ history.length }})</button>
-      <button type="button" class="light compact" @click="startNew">+ Nouvelle pro forma</button>
+    <div v-if="historyReady || (!demo && !loading && entities.length)" class="history-toolbar">
+      <button type="button" class="light compact"  :disabled="historyBusy" @click="toggleHistory">{{ historyOpen?'Fermer':demo?'Historique local':'Historique partagé' }}</button>
+      <button type="button" class="light compact" :disabled="historyBusy" @click="startNew">+ Nouvelle pro forma</button>
     </div>
     <p v-if="notice" role="status" class="notice">{{ notice }}</p>
     <section v-if="historyOpen" class="panel">
-      <h2>Historique des pro forma de test</h2>
-      <p class="hint">Enregistrées uniquement sur ce navigateur et ce compte. Aucun paiement, aucun mouvement de stock.</p>
+      <h2>{{ demo ? 'Historique des pro forma de test' : 'Historique des pro forma' }}</h2>
+      <p class="hint">{{ demo ? 'Enregistrées uniquement sur ce navigateur et ce compte.' : 'Documents partagés entre les responsables autorisés.' }} Aucun paiement, aucun mouvement de stock.</p>
       <div class="fields"><label>Rechercher<input v-model="historyFilter" placeholder="Client, référence, entité…" /></label><label>Statut<select v-model="historyStatus"><option value="">Tous</option><option v-for="state in statuses" :key="state">{{state}}</option></select></label></div>
-      <p v-if="!filteredHistory.length">Aucun document correspondant.</p>
-      <div v-for="record in filteredHistory" :key="record.id" class="history-record">
-        <div><strong>{{ record.draft.reference }}</strong><p>{{ record.entity.name }} · {{ record.draft.customer }} · {{ record.draft.date }}</p><p>{{ record.status }} · {{ money(record.total) }}</p></div>
-        <button type="button" class="light compact" @click="openDocument(record)">Ouvrir</button>
+      <button v-if="!demo" type="button" class="light compact" :disabled="historyBusy" @click="refreshHistory()">Rechercher / Actualiser</button>
+      <p v-if="historyBusy">Chargement…</p>
+      <p v-else-if="!visibleHistory.length">Aucun document correspondant.</p>
+      <div v-for="record in visibleHistory" :key="record.id" class="history-record">
+        <div><strong>{{ record.reference }}</strong><p>{{ record.entity_name }} · {{ record.customer }} · {{ record.document_date }}</p><p>{{ record.status }} · {{ money(record.total) }}</p></div>
+        <button type="button" class="light compact" :disabled="historyBusy" @click="openDocument(record)">Ouvrir</button>
+      </div>
+      <div v-if="!demo && remoteTotal > historyPageSize" class="history-toolbar">
+        <button type="button" class="light compact" :disabled="historyBusy || remotePage <= 1" @click="refreshHistory(remotePage-1)">Précédent</button>
+        <span>Page {{ remotePage }} / {{ Math.ceil(remoteTotal/historyPageSize) }}</span>
+        <button type="button" class="light compact" :disabled="historyBusy || remotePage*historyPageSize >= remoteTotal" @click="refreshHistory(remotePage+1)">Suivant</button>
       </div>
     </section>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="loading" role="status">Chargement des entités…</p>
     <p v-else-if="!entities.length">Aucune entité active disponible.</p>
-    <form v-else class="editor-layout" @submit.prevent="exportPdf">
+    <form v-else class="editor-layout" :inert="historyBusy" @submit.prevent="exportPdf">
     <div class="editor">
       <section class="panel fields">
         <h2 class="full">01 · Informations du document</h2>
@@ -225,7 +278,7 @@ async function exportPdf() {
         <label>Titre de la prestation<input v-model="draft.title" required maxlength="180" placeholder="Ex. Entretien des locaux" /></label>
         <label>Client<textarea v-model="draft.customer" required maxlength="300" rows="2" /></label>
         <label>Date<input v-model="draft.date" type="date" required /></label>
-        <label v-if="demo && historyReady">Statut administratif<select v-model="status"><option v-for="state in statuses" :key="state">{{ state }}</option></select></label>
+        <label v-if="historyReady">Statut administratif<select v-model="status"><option v-for="state in statuses" :key="state">{{ state }}</option></select></label>
         <label>Référence du brouillon<input v-model="draft.reference" :readonly="automaticReference || !!editingId" maxlength="60" /></label>
         <label v-if="!editingId" class="check"><input v-model="automaticReference" type="checkbox" /> Générer automatiquement la référence</label>
         <button v-if="automaticReference && !editingId" type="button" class="light compact" @click="token = newReferenceToken()">Nouvelle référence</button>
@@ -312,8 +365,8 @@ async function exportPdf() {
       </section>
       <button type="submit" :disabled="!totals || logoBusy || imageBusy || exporting">{{ exporting ? 'Préparation…' : 'Télécharger le PDF brouillon' }}</button>
       <button type="button" class="light" :disabled="!totals || logoBusy || imageBusy || exporting" @click="exportWord">Télécharger Word (.docx)</button>
-      <button v-if="demo && historyReady" type="button" class="light" :disabled="!totals || logoBusy || imageBusy || exporting" @click="storeDocument">{{ editingId?'Enregistrer les modifications':'Enregistrer dans l’historique' }}</button>
-      <p class="hint">{{ demo ? 'Enregistrement facultatif sur cet appareil uniquement. Les documents de test ne sont pas synchronisés.' : 'Le brouillon et ses personnalisations ne sont pas conservés après fermeture.' }}</p>
+      <button v-if="historyReady" type="button" class="light" :disabled="historyBusy || !totals || logoBusy || imageBusy || exporting" @click="storeDocument">{{ historyBusy?'Enregistrement / chargement…':editingId?'Enregistrer les modifications':'Enregistrer dans l’historique' }}</button>
+      <p class="hint">{{ demo ? 'Enregistrement facultatif sur cet appareil uniquement. Les documents de test ne sont pas synchronisés.' : 'Enregistrez le brouillon pour le retrouver sur les autres postes autorisés.' }}</p>
     </aside>
     </form>
   </section>

@@ -1,0 +1,9 @@
+# Lot 4 — Historique partagé des pro forma
+- Après le lot 3B (commit utilisateur 80d07e9).
+- En mode réel (VITE_ADMIN_V2_ENABLED=true, VITE_ADMIN_DEMO=false) et compte owner actif : liste paginée, recherche par référence/client/entité/titre, filtrage par statut, sauvegarde puis réouverture depuis un autre poste. Les images et les personnalisations sont conservées dans un instantané JSON ; les listes ne chargent pas ces images.
+- Référence unique (insensible à la casse et aux espaces aux extrémités), identité et référence d'origine non modifiables au niveau SQL ; mise à jour conditionnée à la version lue pour éviter l'écrasement involontaire.
+- Les propriétaires actifs partagent les documents entre eux. Aucun accès anonyme, employé non owner ou compte désactivé ; aucune suppression via l'application. Les statuts restent administratifs et ne déclenchent jamais de mouvement de stock ou financier. Le total est une indication administrative calculée côté application, pas une pièce comptable opposable.
+- Le mode démonstration reste local et ne téléverse pas ses documents. Les données fictives ne sont pas transférées automatiquement.
+- Migration additive `20261209133000_admin_proformas.sql`, dépend de `20261209120000_admin_entities.sql` et des fonctions privées V1 auditées. À exécuter d'abord sur une base de test disposant du schéma V1. Ne pas appliquer automatiquement en production.
+- Test d'intégration réel à effectuer : enregistrer puis ouvrir depuis un autre poste owner, modifier le statut, vérifier doublon et conflit, et confirmer qu'un non-owner et un anonyme n'ont aucun accès. Vérifier aussi la réouverture de documents d'une entité désactivée. Les tests unitaires simulent Supabase ; ils ne valident pas les politiques RLS en situation réelle.
+- Aucune connexion OTR, aucune modification des tables V1.
