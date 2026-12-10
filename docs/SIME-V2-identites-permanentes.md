@@ -1,0 +1,4 @@
+# Identités permanentes après le lot 4
+Exécuter dans Supabase le fichier privé SIME-identites-initialisation.sql (il contient la migration et les quatre identités validées). Ne pas publier ce fichier dans Git. Le script n'initialise que les entités sans document_brand et préserve les logos, textes et couleurs déjà renseignés (la couleur initiale #173f65 est remplacée par la couleur de l'identité).
+Le mode réel lit les modèles depuis Supabase via les politiques owner existantes. Les personnalisations d'un document restent locales au document ; le bouton « Enregistrer comme identité par défaut » modifie le modèle pour les nouveaux documents, uniquement après confirmation. Les instantanés de l'historique restent inchangés.
+Dolce Vita conserve les informations disponibles ; les coordonnées non fournies et son logo ne sont pas inventés.

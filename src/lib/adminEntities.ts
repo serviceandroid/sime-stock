@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import type { DocumentBrand } from './documentBrand'
 
 export type EntityDraft = {
   code: string
@@ -10,7 +11,7 @@ export type EntityDraft = {
   logo_data: string | null
   is_active: boolean
 }
-export type AdminEntity = EntityDraft & { id: string }
+export type AdminEntity = EntityDraft & { id: string; document_brand?: DocumentBrand | null }
 
 export function emptyEntity(): EntityDraft {
   return { code: '', name: '', activity: '', header_text: '', footer_text: '', accent_color: '#173f65', logo_data: null, is_active: true }
@@ -27,7 +28,7 @@ export function validateEntity(draft: EntityDraft): EntityDraft {
 }
 
 export async function listEntities(): Promise<AdminEntity[]> {
-  const { data, error } = await supabase.from('admin_entities').select('id,code,name,activity,header_text,footer_text,accent_color,logo_data,is_active').order('name')
+  const { data, error } = await supabase.from('admin_entities').select('id,code,name,activity,header_text,footer_text,accent_color,logo_data,is_active,document_brand').order('name')
   if (error) throw new Error(error.message)
   return data as AdminEntity[]
 }
@@ -40,6 +41,15 @@ export async function saveEntity(id: string | null, draft: EntityDraft): Promise
   const { data, error } = await request.select('id,code,name,activity,header_text,footer_text,accent_color,logo_data,is_active').single()
   if (error) throw new Error(error.message)
   return data as AdminEntity
+}
+
+export async function saveEntityBrand(entity:EntityDraft, brand:DocumentBrand) {
+  const {code,name,logo_data,accent_color,header_text,footer_text}=validateEntity(entity)
+  if(brand.code!==code) throw new Error('Identité incompatible avec cette entité.')
+  const document_brand={...brand,accent:accent_color,logo:logo_data}
+  const {data,error}=await supabase.from('admin_entities')
+    .update({name,logo_data,accent_color,header_text,footer_text,document_brand}).eq('code',code).select('code').maybeSingle()
+  if(error || !data) throw new Error(error?.message ?? 'Identité inaccessible.')
 }
 
 export async function readLogo(file: File): Promise<string> {

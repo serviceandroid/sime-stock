@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { listEntities, emptyEntity, readLogo, type EntityDraft } from '../../lib/adminEntities'
+import { listEntities, emptyEntity, readLogo, saveEntityBrand, type EntityDraft } from '../../lib/adminEntities'
 import { defaultBrand, draftReference, newReferenceToken, iconLabels, iconPaths, resolveContactIcon, type DocumentBrand } from '../../lib/documentBrand'
 import { calculateProforma, money, newLine, newProforma, hasArticleImages, readArticleImage, type ProformaLine } from '../../lib/proforma'
 
@@ -162,8 +162,11 @@ onMounted(async () => {
   try {
     entities.value = demo
       ? [['SIME','SIME'], ['SUTRA','LE SUTRA'], ['JEFFERSON','LES RÉSIDENCES JEFFERSON'], ['DOLCE_VITA','DOLCE VITA']].map(([code, name]) => ({ ...emptyEntity(), code: code!, name: name!, header_text: '', accent_color: code === 'SUTRA' ? '#176658' : code === 'JEFFERSON' ? '#3c516a' : code === 'DOLCE_VITA' ? '#9a7252' : '#075581' }))
-      : (await listEntities()).filter(e => e.is_active)
-    for(const e of entities.value) brands.value[e.code] = defaultBrand(e.code)
+      : (await listEntities()).filter(e => e.is_active).map(({document_brand,...e})=>{
+          brands.value[e.code]=document_brand ?? defaultBrand(e.code)
+          return e
+        })
+    for(const e of entities.value) brands.value[e.code] ??= defaultBrand(e.code)
     if(import.meta.env.DEV && demo) {
       try {
         const response = await fetch(import.meta.env.BASE_URL + 'src/assets/admin/identites.json.local')
@@ -179,7 +182,7 @@ onMounted(async () => {
         }
       } catch { /* default empty contact fields remain editable */ }
     }
-    selected.value = entities.value[0]?.code ?? ''
+    selected.value = entities.value.find(e=>e.code==='SIME')?.code ?? entities.value[0]?.code ?? ''
     useSimeLogo()
     originalEntities=JSON.parse(JSON.stringify(entities.value)); originalBrands=JSON.parse(JSON.stringify(brands.value))
     if(demo) {
@@ -194,6 +197,20 @@ function useSimeLogo() {
   if (demo && sime && !logoTouched.has('SIME') && props.simeLogo && /^data:image\/(png|jpeg);base64,/.test(props.simeLogo)) sime.logo_data = props.simeLogo
 }
 watch(() => props.simeLogo, useSimeLogo)
+async function persistDefaultIdentity() {
+  if(demo || editingId.value || historyBusy.value || logoBusy.value || imageBusy.value || exporting.value || !entity.value || !brand.value) return
+  if(!window.confirm('Enregistrer cette identité comme modèle par défaut pour les prochaines pro forma ? Les anciens documents resteront inchangés.')) return
+  const current=JSON.parse(JSON.stringify(entity.value)) as EntityDraft
+  const identity=JSON.parse(JSON.stringify({...brand.value,accent:current.accent_color,logo:current.logo_data})) as DocumentBrand
+  historyBusy.value=true;error.value='';notice.value=''
+  try {
+    await saveEntityBrand(current,identity)
+    originalEntities=originalEntities.map(e=>e.code===current.code?current:e)
+    originalBrands[current.code]=identity
+    notice.value='Identité par défaut enregistrée pour les prochains documents.'
+  } catch(e) {error.value=e instanceof Error?e.message:'Enregistrement impossible.'}
+  finally {historyBusy.value=false}
+}
 async function uploadLogo(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -285,7 +302,7 @@ async function exportPdf() {
       </section>
       <section v-if="entity" class="panel branding">
         <div class="section-head"><h2>02 · Identité du document</h2><button type="button" class="light compact" :aria-expanded="brandingOpen" @click="brandingOpen = !brandingOpen">{{ brandingOpen ? 'Replier' : 'Personnaliser' }}</button></div>
-        <p class="hint">Les modifications s’appliquent à ce brouillon, sans modifier les paramètres enregistrés.</p>
+        <p class="hint">Les informations enregistrées sont préremplies. Modifiez-les uniquement si nécessaire ; les modifications restent propres au document sauf enregistrement explicite du modèle.</p>
         <div v-if="brandingOpen" class="fields">
           <label>Nom affiché<input v-model="entity.name" required maxlength="160" /></label>
           <label>Couleur du document<input v-model="entity.accent_color" type="color" /></label>
@@ -300,6 +317,7 @@ async function exportPdf() {
             </div>
           </template>
           <label class="full">Pied de page personnalisé<textarea v-model="entity.footer_text" rows="3" maxlength="3000" placeholder="Coordonnées, conditions, mentions…" /></label>
+          <button v-if="!demo && !editingId" type="button" class="light full" :disabled="historyBusy || logoBusy || imageBusy || exporting" @click="persistDefaultIdentity">Enregistrer comme identité par défaut</button>
         </div>
       </section>
       <section class="panel">

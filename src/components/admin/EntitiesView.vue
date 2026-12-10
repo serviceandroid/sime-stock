@@ -15,7 +15,7 @@ function choose(entity?: AdminEntity) {
   if (dirty.value && !window.confirm('Abandonner les modifications non enregistrées ?')) return
   selected.value = entity?.id ?? null
   if (entity) {
-    const { id: _id, ...fields } = entity
+    const { id: _id, document_brand: _brand, ...fields } = entity
     draft.value = fields
   } else draft.value = emptyEntity()
   initial.value = JSON.stringify(draft.value)
