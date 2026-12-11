@@ -9,7 +9,7 @@ import { listRemoteHistory, readRemoteDocument, saveRemoteDocument, historyPageS
 import { searchArticles, catalogueLine, cataloguePhoto, type CatalogueArticle } from '../../lib/proformaCatalogue'
 import type { Variant } from '../../lib/exportCatalogue'
 
-const props = defineProps<{ simeLogo?: string; historyScope?: string }>()
+const props = defineProps<{ simeLogo?: string; historyScope?: string; canEditIdentity?: boolean }>()
 const demo = import.meta.env.VITE_ADMIN_DEMO === 'true'
 const entities = ref<EntityDraft[]>([])
 const selected = ref('')
@@ -198,7 +198,7 @@ function useSimeLogo() {
 }
 watch(() => props.simeLogo, useSimeLogo)
 async function persistDefaultIdentity() {
-  if(demo || editingId.value || historyBusy.value || logoBusy.value || imageBusy.value || exporting.value || !entity.value || !brand.value) return
+  if(!props.canEditIdentity || demo || editingId.value || historyBusy.value || logoBusy.value || imageBusy.value || exporting.value || !entity.value || !brand.value) return
   if(!window.confirm('Enregistrer cette identité comme modèle par défaut pour les prochaines pro forma ? Les anciens documents resteront inchangés.')) return
   const current=JSON.parse(JSON.stringify(entity.value)) as EntityDraft
   const identity=JSON.parse(JSON.stringify({...brand.value,accent:current.accent_color,logo:current.logo_data})) as DocumentBrand
@@ -317,7 +317,7 @@ async function exportPdf() {
             </div>
           </template>
           <label class="full">Pied de page personnalisé<textarea v-model="entity.footer_text" rows="3" maxlength="3000" placeholder="Coordonnées, conditions, mentions…" /></label>
-          <button v-if="!demo && !editingId" type="button" class="light full" :disabled="historyBusy || logoBusy || imageBusy || exporting" @click="persistDefaultIdentity">Enregistrer comme identité par défaut</button>
+          <button v-if="props.canEditIdentity && !demo && !editingId" type="button" class="light full" :disabled="historyBusy || logoBusy || imageBusy || exporting" @click="persistDefaultIdentity">Enregistrer comme identité par défaut</button>
         </div>
       </section>
       <section class="panel">

@@ -16,7 +16,7 @@ describe('Identité permanente',()=>{
     from.mockImplementation((table:string)=>table==='admin_entities'?{
       select:vi.fn().mockReturnValue({order:vi.fn().mockResolvedValue({data:[entity],error:null})}),update
     }:{select:vi.fn().mockReturnValue({order:vi.fn().mockReturnValue({order:vi.fn().mockReturnValue({range:vi.fn().mockResolvedValue({data:[],count:0,error:null})})})})})
-    const wrapper=mount(ProformaView)
+    const wrapper=mount(ProformaView,{props:{canEditIdentity:true}})
     try {
       await flushPromises()
       expect(wrapper.get('.paper-head img').attributes('src')).toBe(logo)
@@ -30,6 +30,11 @@ describe('Identité permanente',()=>{
       expect(update).toHaveBeenCalledWith(expect.objectContaining({header_text:'Nouvelle adresse',logo_data:logo,document_brand:expect.objectContaining({footer:brand.footer})}))
       await wrapper.findAll('button').find(b=>b.text().includes('Nouvelle pro forma'))!.trigger('click')
       expect(wrapper.get('.paper-head').text()).toContain('Nouvelle adresse')
+      await wrapper.setProps({canEditIdentity:false})
+      expect(wrapper.findAll('button').some(b=>b.text().includes('Enregistrer comme identité par défaut'))).toBe(false)
+      await head.setValue('Adresse ponctuelle')
+      expect(wrapper.get('.paper-head').text()).toContain('Adresse ponctuelle')
+      expect(update).toHaveBeenCalledTimes(1)
     } finally {wrapper.unmount();vi.restoreAllMocks();vi.unstubAllEnvs();from.mockReset()}
   })
 })

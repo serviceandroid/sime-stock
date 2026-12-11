@@ -21,7 +21,8 @@ const props = defineProps<{
   signingOut: boolean
 }>()
 
-const canAdmin = computed(() => adminEnabled && props.role === 'owner')
+const canAdmin = computed(() => adminEnabled && (props.role === 'owner' || (!adminDemo && props.role === 'manager')))
+const isOwner = computed(() => props.role === 'owner')
 const realAdmin = computed(() => canAdmin.value && !adminDemo)
 const isAdminPage = computed(() => activePage.value !== 'dashboard' && activePage.value !== 'products' && canAdmin.value)
 
@@ -160,8 +161,8 @@ onMounted(() => {
             <p class="nav-heading">TRÉSORERIE</p>
             <button :aria-current="activePage === 'cash' ? 'page' : undefined" @click="activePage = 'cash'">Caisses et trésorerie</button>
             <button :aria-current="activePage === 'cash-report' ? 'page' : undefined" @click="activePage = 'cash-report'">Tableau de bord financier</button>
-            <p class="nav-heading">PARAMÈTRES</p>
-            <button :aria-current="activePage === 'admin' ? 'page' : undefined" @click="activePage = 'admin'">Entités et identités</button>
+            <p v-if="isOwner" class="nav-heading">PARAMÈTRES</p>
+            <button v-if="isOwner" :aria-current="activePage === 'admin' ? 'page' : undefined" @click="activePage = 'admin'">Entités et identités</button>
           </template>
         </template>
       </nav>
@@ -187,12 +188,12 @@ onMounted(() => {
 
     <main id="dashboard" class="content" :class="{ 'admin-content': isAdminPage }">
     <ProductsView v-if="activePage === 'products'" />
-    <ProformaView :sime-logo="logoUrl" :history-scope="profileId" v-else-if="activePage === 'proforma' && adminEnabled && role === 'owner'" />
-    <ReceiptView v-else-if="activePage === 'receipts' && adminEnabled && !adminDemo && role === 'owner'" />
-    <DeliveryView v-else-if="activePage === 'deliveries' && adminEnabled && !adminDemo && role === 'owner'" />
-    <CashView v-else-if="activePage === 'cash' && adminEnabled && !adminDemo && role === 'owner'" />
-    <CashReportView v-else-if="activePage === 'cash-report' && adminEnabled && !adminDemo && role === 'owner'" />
-    <EntitiesView v-else-if="activePage === 'admin' && adminEnabled && !adminDemo && role === 'owner'" />
+    <ProformaView :sime-logo="logoUrl" :history-scope="profileId" :can-edit-identity="isOwner" v-else-if="activePage === 'proforma' && canAdmin" />
+    <ReceiptView v-else-if="activePage === 'receipts' && realAdmin" />
+    <DeliveryView v-else-if="activePage === 'deliveries' && realAdmin" />
+    <CashView :is-owner="isOwner" v-else-if="activePage === 'cash' && realAdmin" />
+    <CashReportView v-else-if="activePage === 'cash-report' && realAdmin" />
+    <EntitiesView v-else-if="activePage === 'admin' && realAdmin && isOwner" />
 
     <template v-else>
       <header class="page-header">

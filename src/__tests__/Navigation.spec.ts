@@ -18,7 +18,8 @@ async function menu(enabled:boolean,demo:boolean,role:'owner'|'manager'){
 }
 describe('Navigation et activation V2',()=>{
  it('conserve les deux menus V1 lorsque V2 est désactivée',async()=>expect(await menu(false,false,'owner')).toEqual(['Tableau de bord','Produits et matériels']))
- it('ne présente aucun espace administratif au gestionnaire',async()=>expect(await menu(true,false,'manager')).toEqual(['Tableau de bord','Produits et matériels']))
+ it('ouvre les modules opérationnels au gestionnaire sans paramètres permanents',async()=>expect(await menu(true,false,'manager')).toEqual(['Tableau de bord stock','Produits et matériels','Pro forma','Reçus','Bordereaux de livraison','Caisses et trésorerie','Tableau de bord financier']))
+ it('ne donne pas accès à la démonstration au gestionnaire',async()=>expect(await menu(true,true,'manager')).toEqual(['Tableau de bord','Produits et matériels']))
  it('n’expose que la pro forma en mode démonstration',async()=>expect(await menu(true,true,'owner')).toEqual(['Tableau de bord stock','Produits et matériels','Pro forma']))
  it('regroupe tous les modules réels pour le propriétaire',async()=>expect(await menu(true,false,'owner')).toEqual(['Tableau de bord stock','Produits et matériels','Pro forma','Reçus','Bordereaux de livraison','Caisses et trésorerie','Tableau de bord financier','Entités et identités']))
 })
