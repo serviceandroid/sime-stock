@@ -8,6 +8,7 @@ import { resolveContactIcon, type DocumentBrand, type ContactIcon } from './docu
 import type { EntityDraft } from './adminEntities'
 import {deliveryAsDocument,deliveryStatusLabel,validateDelivery,type DeliveryDraft,type DeliveryStatus} from './delivery'
 import {validateReceipt, type ReceiptDraft} from './receipt'
+import {validateInvoice,invoiceExportStatus,type InvoiceStatus} from './invoice'
 import { money, validateProforma, hasArticleImages, type ProformaDraft } from './proforma'
 
 function clean(text: string) {
@@ -44,7 +45,15 @@ export function createDeliveryPdf(entity:EntityDraft,draft:DeliveryDraft,demo=fa
   if(!standard&&!compact)throw new Error('Le dernier article et les signatures ne tiennent pas ensemble. Raccourcissez les observations ou coordonnées.')
   return !standard?compact!:compact&&compact.getNumberOfPages()<standard.getNumberOfPages()?compact:standard
 }
-function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: boolean, brand: DocumentBrand | undefined, compact: boolean, receipt?:{draft:ReceiptDraft;issued:boolean}, delivery?:{draft:DeliveryDraft;status?:DeliveryStatus}, cash?:CashSheet) {
+export function createInvoicePdf(entity:EntityDraft,draft:ProformaDraft,status:InvoiceStatus='Brouillon',demo=false,brand?:DocumentBrand){
+ validateInvoice(draft)
+ const standard=renderProformaPdf(entity,draft,demo,brand,false,undefined,undefined,undefined,status)
+ if(standard?.getNumberOfPages()===1)return standard
+ const compact=renderProformaPdf(entity,draft,demo,brand,true,undefined,undefined,undefined,status)
+ if(!standard&&!compact)throw new Error('Le dernier article, les totaux et la signature ne tiennent pas ensemble.')
+ return !standard?compact!:compact&&compact.getNumberOfPages()<standard.getNumberOfPages()?compact:standard
+}
+function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: boolean, brand: DocumentBrand | undefined, compact: boolean, receipt?:{draft:ReceiptDraft;issued:boolean}, delivery?:{draft:DeliveryDraft;status?:DeliveryStatus}, cash?:CashSheet,invoice?:InvoiceStatus) {
   const totals = validateProforma(draft)
   if (!entity.name.trim()) throw new Error('Le nom de l’entité est obligatoire.')
   const doc = new jsPDF()
@@ -85,6 +94,7 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
   const title = split(draft.title, 176, 15, true)
   const customer = split(draft.customer, 105, 10)
   const reference = split(draft.reference || 'Non renseignée', 59, 9)
+  const bc=invoice&&draft.purchaseOrder?.trim()?split('BC : '+draft.purchaseOrder.trim(),59,9,true):[]
   if (name.length > 3 || header.length > 7 || footer.length > 6) throw new Error('Identité trop longue pour cette mise en page : réduisez le nom, l’en-tête ou le pied de page.')
   let logo: { width: number; height: number; fileType: string } | null = null
   if (entity.logo_data) logo = doc.getImageProperties(entity.logo_data)
@@ -93,7 +103,7 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
   const separatorY = Math.max(brand?.activities.length ? 58 : sideLogo ? 46 : 43, headerY + header.length * 4 + 3)
   const titleY = separatorY + (compact ? 8 : 11)
   const infoY = titleY + title.length * 6 + (compact ? 0 : 2)
-  const infoH = Math.max(compact ? 22 : 24, 12 + customer.length * 4.5, 18 + reference.length * 4)
+  const infoH = Math.max(compact ? 22 : 24, 12 + customer.length * 4.5, 18 + reference.length * 4 + (bc.length?2+bc.length*4:0))
   const top = infoY + infoH + (compact ? 5 : 10)
   const bottom = 19 + footer.length * 4 + structuredHeight
   if (structuredHeight > 55 || top + bottom > 240) throw new Error('Les informations occupent trop de place. Raccourcissez le titre ou les coordonnées.')
@@ -126,8 +136,9 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
       })
     }
     doc.roundedRect(131, badgeY, 64, 19, 2, 2, 'F')
-    write(cash?'CAISSE':delivery?'LIVRAISON':receipt?'REÇU':'PRO FORMA', 136, badgeY+8, 15, onAccent, true)
-    write(demo ? 'BROUILLON DE TEST' : cash ? cashSheetStatus(cash) : delivery ? deliveryStatusLabel(delivery.status) : receipt?.issued ? 'PAIEMENT REÇU' : 'BROUILLON', 136, badgeY+14, 7, onAccent, true)
+    const badgeStatus=demo ? 'BROUILLON DE TEST' : cash ? cashSheetStatus(cash) : delivery ? deliveryStatusLabel(delivery.status) : receipt?.issued ? 'PAIEMENT REÇU' : invoice?invoiceExportStatus(invoice):'BROUILLON'
+    write(cash?'CAISSE':delivery?'LIVRAISON':receipt?'REÇU':invoice?'FACTURE':'PRO FORMA', 136, badgeY+(badgeStatus?8:12), 15, onAccent, true)
+    if(badgeStatus)write(badgeStatus,136,badgeY+14,7,onAccent,true)
     doc.setDrawColor('#dbe4eb')
     doc.setLineWidth(0.35)
     doc.line(15, separatorY, 195, separatorY)
@@ -137,8 +148,9 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
     write(cash?'BÉNÉFICIAIRE':delivery?'DESTINATAIRE':receipt?'REÇU DE':'CLIENT', 20, infoY + 6, 8, '#52657a', true)
     write(customer, 20, infoY + 12, 10, ink, true)
     write('DATE  ·  ' + draft.date.split('-').reverse().join('/'), 130, infoY + 6, 9, ink, true)
-    write('RÉFÉRENCE', 130, infoY + 12, 8, '#52657a', true)
+    write(invoice?'N° FACTURE':'RÉFÉRENCE', 130, infoY + 12, 8, '#52657a', true)
     write(reference, 130, infoY + 17, 9)
+    if(bc.length)write(bc,130,infoY+19+reference.length*4,9,ink,true)
   }
   const visualColumn = hasArticleImages(draft)
   const columnCount = delivery?3:visualColumn ? 6 : 5

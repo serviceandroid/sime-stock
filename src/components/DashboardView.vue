@@ -12,7 +12,7 @@ const CashReportView = defineAsyncComponent(() => import('./admin/CashReportView
 const adminDemo = import.meta.env.VITE_ADMIN_DEMO === 'true'
 const adminEnabled = import.meta.env.VITE_ADMIN_V2_ENABLED === 'true'
 
-const activePage = ref<'dashboard' | 'products' | 'admin' | 'proforma' | 'receipts' | 'deliveries' | 'cash' | 'cash-report'>('dashboard')
+const activePage = ref<'dashboard' | 'products' | 'admin' | 'proforma' | 'invoice' | 'receipts' | 'deliveries' | 'cash' | 'cash-report'>('dashboard')
 
 const props = defineProps<{
   fullName: string | null
@@ -155,6 +155,7 @@ onMounted(() => {
         <template v-if="canAdmin">
           <p class="nav-heading">DOCUMENTS</p>
           <button :aria-current="activePage === 'proforma' ? 'page' : undefined" @click="activePage = 'proforma'">Pro forma</button>
+          <button :aria-current="activePage === 'invoice' ? 'page' : undefined" @click="activePage = 'invoice'">Factures</button>
           <button v-if="realAdmin" :aria-current="activePage === 'receipts' ? 'page' : undefined" @click="activePage = 'receipts'">Reçus</button>
           <button v-if="realAdmin" :aria-current="activePage === 'deliveries' ? 'page' : undefined" @click="activePage = 'deliveries'">Bordereaux de livraison</button>
           <template v-if="realAdmin">
@@ -188,7 +189,8 @@ onMounted(() => {
 
     <main id="dashboard" class="content" :class="{ 'admin-content': isAdminPage }">
     <ProductsView v-if="activePage === 'products'" />
-    <ProformaView :sime-logo="logoUrl" :history-scope="profileId" :can-edit-identity="isOwner" v-else-if="activePage === 'proforma' && canAdmin" />
+    <ProformaView key="proforma" :sime-logo="logoUrl" :history-scope="profileId" :can-edit-identity="isOwner" v-else-if="activePage === 'proforma' && canAdmin" />
+    <ProformaView key="invoice" kind="invoice" :sime-logo="logoUrl" :history-scope="profileId" :can-edit-identity="isOwner" v-else-if="activePage === 'invoice' && canAdmin" />
     <ReceiptView v-else-if="activePage === 'receipts' && realAdmin" />
     <DeliveryView v-else-if="activePage === 'deliveries' && realAdmin" />
     <CashView :is-owner="isOwner" v-else-if="activePage === 'cash' && realAdmin" />

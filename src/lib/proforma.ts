@@ -10,6 +10,7 @@ export interface ProformaDraft {
   customer: string
   date: string
   reference: string
+  purchaseOrder?: string
   notes: string
   lines: ProformaLine[]
   discountRate: number

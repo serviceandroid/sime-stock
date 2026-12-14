@@ -4,16 +4,22 @@ import { listEntities, emptyEntity, readLogo, saveEntityBrand, type EntityDraft 
 import { defaultBrand, draftReference, newReferenceToken, iconLabels, iconPaths, resolveContactIcon, type DocumentBrand } from '../../lib/documentBrand'
 import { calculateProforma, money, newLine, newProforma, hasArticleImages, readArticleImage, type ProformaLine } from '../../lib/proforma'
 
-import { loadHistory, persistHistory, saveSnapshot, statuses, type SavedProforma, type ProformaStatus } from '../../lib/proformaHistory'
+import { loadHistory, persistHistory, saveSnapshot, statuses, type SavedProforma, type BillingStatus, type DocumentKind } from '../../lib/proformaHistory'
 import { listRemoteHistory, readRemoteDocument, saveRemoteDocument, historyPageSize, type HistoryItem } from '../../lib/proformaRemote'
 import { searchArticles, catalogueLine, cataloguePhoto, type CatalogueArticle } from '../../lib/proformaCatalogue'
+import {invoiceStatuses,invoiceReference,invoiceExportStatus,type InvoiceStatus} from '../../lib/invoice'
 import type { Variant } from '../../lib/exportCatalogue'
 
-const props = defineProps<{ simeLogo?: string; historyScope?: string; canEditIdentity?: boolean }>()
+const props = defineProps<{ simeLogo?: string; historyScope?: string; canEditIdentity?: boolean; kind?:DocumentKind }>()
+const kind=props.kind??'proforma'
+const isInvoice=kind==='invoice'
+const documentStatuses:readonly BillingStatus[]=isInvoice?invoiceStatuses:statuses
+const makeDraft=()=>isInvoice?{...newProforma(),purchaseOrder:''}:newProforma()
+const referenceFor=isInvoice?invoiceReference:draftReference
 const demo = import.meta.env.VITE_ADMIN_DEMO === 'true'
 const entities = ref<EntityDraft[]>([])
 const selected = ref('')
-const draft = ref(newProforma())
+const draft = ref(makeDraft())
 const error = ref('')
 const loading = ref(true)
 const brandingOpen = ref(true)
@@ -34,13 +40,13 @@ async function refreshHistory(page=1) {
   historyBusy.value=true
   error.value=''
   try {
-    const result=await listRemoteHistory(page,historyFilter.value,historyStatus.value)
+    const result=await listRemoteHistory(page,historyFilter.value,historyStatus.value,kind)
     remoteItems.value=result.items;remoteTotal.value=result.total;remotePage.value=page
     historyReady.value=true
   } catch(e) {error.value=e instanceof Error?e.message:'Historique indisponible.'}
   finally {historyBusy.value=false}
 }
-const visibleHistory = computed<HistoryItem[]>(()=>demo?filteredHistory.value.map(r=>({id:r.id,reference:r.draft.reference,entity_name:r.entity.name,customer:r.draft.customer,document_date:r.draft.date,status:r.status,total:r.total,updated_at:r.updatedAt})):remoteItems.value)
+const visibleHistory = computed<HistoryItem[]>(()=>demo?filteredHistory.value.map(r=>({id:r.id,reference:r.draft.reference,entity_name:r.entity.name,customer:r.draft.customer,document_date:r.draft.date,status:r.status,total:r.total,updated_at:r.updatedAt,purchase_order:r.draft.purchaseOrder})):remoteItems.value)
 async function toggleHistory() {
   historyOpen.value=!historyOpen.value
   if(historyOpen.value&&!demo) await refreshHistory()
@@ -48,12 +54,12 @@ async function toggleHistory() {
 const historyFilter = ref('')
 const historyStatus = ref('')
 const editingId = ref<string|null>(null)
-const status = ref<ProformaStatus>('Brouillon')
+const status = ref<BillingStatus>('Brouillon')
 const notice = ref('')
 const historyScope = props.historyScope || 'local-demo'
 let originalEntities: EntityDraft[] = []
 let originalBrands: Record<string,DocumentBrand> = {}
-const filteredHistory = computed(() => history.value.filter(r => (!historyStatus.value || r.status === historyStatus.value) && [r.entity.name,r.draft.customer,r.draft.reference,r.draft.title].join(' ').toLowerCase().includes(historyFilter.value.toLowerCase())))
+const filteredHistory = computed(() => history.value.filter(r => (!historyStatus.value || r.status === historyStatus.value) && [r.entity.name,r.draft.customer,r.draft.reference,r.draft.title,r.draft.purchaseOrder].join(' ').toLowerCase().includes(historyFilter.value.toLowerCase())))
 const catalogueOpen = ref(false)
 const catalogueBusy = ref(false)
 const catalogueSearch = ref('')
@@ -88,25 +94,25 @@ async function storeDocument() {
   try {
     if(!demo) {
       historyBusy.value=true
-      const record=saveSnapshot([],entity.value,brand.value,draft.value,status.value,editingId.value)
-      const updatedAt=await saveRemoteDocument(record,editingVersion.value)
+      const record=saveSnapshot([],entity.value,brand.value,draft.value,status.value,editingId.value,kind)
+      const updatedAt=await saveRemoteDocument(record,editingVersion.value,kind)
       editingId.value=record.id; editingVersion.value=updatedAt;automaticReference.value=false
-      notice.value='Pro forma enregistrée dans l’historique partagé.'
+      notice.value=isInvoice?'Facture enregistrée dans l’historique partagé.':'Pro forma enregistrée dans l’historique partagé.'
       return
     }
-    const previous=loadHistory(historyScope)
-    const record=saveSnapshot(previous,entity.value,brand.value,draft.value,status.value,editingId.value)
+    const previous=loadHistory(historyScope,localStorage,kind)
+    const record=saveSnapshot(previous,entity.value,brand.value,draft.value,status.value,editingId.value,kind)
     const next=[record,...previous.filter(r=>r.id!==record.id)]
-    persistHistory(historyScope,next)
+    persistHistory(historyScope,next,localStorage,kind)
     history.value=next;editingId.value=record.id
     automaticReference.value=false
-    notice.value='Pro forma enregistrée dans l’historique local de test.'
+    notice.value=isInvoice?'Facture enregistrée dans l’historique local de test.':'Pro forma enregistrée dans l’historique local de test.'
   } catch(e) { error.value=e instanceof Error?e.message:'Enregistrement impossible.' }
   finally {historyBusy.value=false}
 }
 async function openDocument(item:HistoryItem) {
   if(historyBusy.value||imageBusy.value||logoBusy.value||exporting.value) return
-  if(!window.confirm('Ouvrir cette pro forma ? Les modifications non enregistrées du document courant seront perdues.')) return
+  if(!window.confirm('Ouvrir ce document ? Les modifications non enregistrées du document courant seront perdues.')) return
   let record:SavedProforma
   if(demo) {
     const local=history.value.find(r=>r.id===item.id)
@@ -114,7 +120,7 @@ async function openDocument(item:HistoryItem) {
     record=local
   } else {
     historyBusy.value=true
-    try {record=await readRemoteDocument(item.id)}
+    try {record=await readRemoteDocument(item.id,kind)}
     catch(e) {error.value=e instanceof Error?e.message:'Document indisponible.';return}
     finally {historyBusy.value=false}
   }
@@ -132,10 +138,10 @@ async function openDocument(item:HistoryItem) {
 }
 function startNew() {
   if(historyBusy.value||imageBusy.value||logoBusy.value||exporting.value) return
-  if(!window.confirm('Créer une nouvelle pro forma ? Les modifications non enregistrées seront perdues.')) return
+  if(!window.confirm('Créer un nouveau document ? Les modifications non enregistrées seront perdues.')) return
   entities.value=JSON.parse(JSON.stringify(originalEntities));brands.value=JSON.parse(JSON.stringify(originalBrands));logoTouched.clear();useSimeLogo()
   if(!entities.value.some(e=>e.code===selected.value)) selected.value=entities.value[0]?.code??''
-  draft.value=newProforma();editingId.value=null;editingVersion.value=null;status.value='Brouillon';token.value=newReferenceToken();automaticReference.value=true
+  draft.value=makeDraft();editingId.value=null;editingVersion.value=null;status.value='Brouillon';token.value=newReferenceToken();automaticReference.value=true
   error.value='';notice.value='';historyOpen.value=false
 }
 
@@ -145,7 +151,7 @@ const brand = computed(() => brands.value[selected.value])
 const token = ref(newReferenceToken())
 const automaticReference = ref(true)
 watch([selected, () => draft.value.date, token, automaticReference], () => {
-  if (automaticReference.value) draft.value.reference = draftReference(selected.value,draft.value.date,token.value)
+  if (automaticReference.value) draft.value.reference = referenceFor(selected.value,draft.value.date,token.value)
 })
 
 const entity = computed(() => entities.value.find(e => e.code === selected.value))
@@ -186,7 +192,7 @@ onMounted(async () => {
     useSimeLogo()
     originalEntities=JSON.parse(JSON.stringify(entities.value)); originalBrands=JSON.parse(JSON.stringify(brands.value))
     if(demo) {
-      try { history.value=loadHistory(historyScope); historyReady.value=true }
+      try { history.value=loadHistory(historyScope,localStorage,kind); historyReady.value=true }
       catch { error.value='Historique local indisponible. Vous pouvez toujours exporter le PDF.' }
     } else { await refreshHistory() }
   } catch { error.value = 'Les entités sont indisponibles. Vérifiez la base de test.' }
@@ -199,7 +205,7 @@ function useSimeLogo() {
 watch(() => props.simeLogo, useSimeLogo)
 async function persistDefaultIdentity() {
   if(!props.canEditIdentity || demo || editingId.value || historyBusy.value || logoBusy.value || imageBusy.value || exporting.value || !entity.value || !brand.value) return
-  if(!window.confirm('Enregistrer cette identité comme modèle par défaut pour les prochaines pro forma ? Les anciens documents resteront inchangés.')) return
+  if(!window.confirm('Enregistrer cette identité comme modèle par défaut pour les prochains documents ? Les anciens documents resteront inchangés.')) return
   const current=JSON.parse(JSON.stringify(entity.value)) as EntityDraft
   const identity=JSON.parse(JSON.stringify({...brand.value,accent:current.accent_color,logo:current.logo_data})) as DocumentBrand
   historyBusy.value=true;error.value='';notice.value=''
@@ -241,9 +247,10 @@ async function exportWord() {
   exporting.value = true
   error.value = ''
   try {
-    const { downloadProformaWord } = await import('../../lib/exportProformaWord')
+    const { downloadProformaWord,downloadInvoiceWord } = await import('../../lib/exportProformaWord')
     if (!entity.value) throw new Error('Choisissez une entité.')
-    downloadProformaWord(entity.value, draft.value, demo, brand.value)
+    if(isInvoice) downloadInvoiceWord(entity.value,draft.value,status.value as InvoiceStatus,demo,brand.value)
+    else downloadProformaWord(entity.value, draft.value, demo, brand.value)
   } catch (e) { error.value = e instanceof Error ? e.message : 'Export impossible.' } finally { exporting.value = false }
 }
 async function exportPdf() {
@@ -252,30 +259,31 @@ async function exportPdf() {
   error.value = ''
   try {
     if (!entity.value) throw new Error('Choisissez une entité.')
-    const { createProformaPdf } = await import('../../lib/exportProforma')
+    const { createProformaPdf,createInvoicePdf } = await import('../../lib/exportProforma')
     if (!entity.value) throw new Error('Choisissez une entité.')
-    createProformaPdf(entity.value, draft.value, demo, brand.value).save('PROFORMA-BROUILLON-' + entity.value.code + '-' + draft.value.date + '.pdf')
+    if(isInvoice) createInvoicePdf(entity.value,draft.value,status.value as InvoiceStatus,demo,brand.value).save((draft.value.reference||'FACTURE').replace(/[^a-zA-Z0-9_.-]/g,'_')+'.pdf')
+    else createProformaPdf(entity.value, draft.value, demo, brand.value).save('PROFORMA-BROUILLON-' + entity.value.code + '-' + draft.value.date + '.pdf')
   } catch (e) { error.value = e instanceof Error ? e.message : 'Export impossible.' } finally { exporting.value = false }
 }
 </script>
 <template>
   <section class="proforma">
-    <header><p class="eyebrow">GESTION ADMINISTRATIVE</p><h1>Créer une pro forma</h1><p>Préparation et export de brouillons administratifs. Aucun paiement ni mouvement de stock.</p></header>
+    <header><p class="eyebrow">GESTION ADMINISTRATIVE</p><h1>{{ isInvoice?'Créer une facture':'Créer une pro forma' }}</h1><p>{{ isInvoice?'Facturation administrative interne, sans transmission fiscale. Aucun paiement ni mouvement de stock automatique.':'Préparation et export de brouillons administratifs. Aucun paiement ni mouvement de stock.' }}</p></header>
     <p v-if="demo" class="demo" role="status">MODE DÉMONSTRATION — aucune écriture administrative dans Supabase. Historique local ; catalogue existant en lecture seule. Utilisez des clients fictifs.</p>
     <div v-if="historyReady || (!demo && !loading && entities.length)" class="history-toolbar">
       <button type="button" class="light compact"  :disabled="historyBusy" @click="toggleHistory">{{ historyOpen?'Fermer':demo?'Historique local':'Historique partagé' }}</button>
-      <button type="button" class="light compact" :disabled="historyBusy" @click="startNew">+ Nouvelle pro forma</button>
+      <button type="button" class="light compact" :disabled="historyBusy" @click="startNew">{{ isInvoice?'+ Nouvelle facture':'+ Nouvelle pro forma' }}</button>
     </div>
     <p v-if="notice" role="status" class="notice">{{ notice }}</p>
     <section v-if="historyOpen" class="panel">
-      <h2>{{ demo ? 'Historique des pro forma de test' : 'Historique des pro forma' }}</h2>
+      <h2>{{ isInvoice?(demo?'Historique des factures de test':'Historique des factures'):(demo?'Historique des pro forma de test':'Historique des pro forma') }}</h2>
       <p class="hint">{{ demo ? 'Enregistrées uniquement sur ce navigateur et ce compte.' : 'Documents partagés entre les responsables autorisés.' }} Aucun paiement, aucun mouvement de stock.</p>
-      <div class="fields"><label>Rechercher<input v-model="historyFilter" placeholder="Client, référence, entité…" /></label><label>Statut<select v-model="historyStatus"><option value="">Tous</option><option v-for="state in statuses" :key="state">{{state}}</option></select></label></div>
+      <div class="fields"><label>Rechercher<input v-model="historyFilter"  :placeholder="isInvoice?'Client, numéro, BC, entité…':'Client, référence, entité…'" /></label><label>Statut<select v-model="historyStatus"><option value="">Tous</option><option v-for="state in documentStatuses" :key="state">{{state}}</option></select></label></div>
       <button v-if="!demo" type="button" class="light compact" :disabled="historyBusy" @click="refreshHistory()">Rechercher / Actualiser</button>
       <p v-if="historyBusy">Chargement…</p>
       <p v-else-if="!visibleHistory.length">Aucun document correspondant.</p>
       <div v-for="record in visibleHistory" :key="record.id" class="history-record">
-        <div><strong>{{ record.reference }}</strong><p>{{ record.entity_name }} · {{ record.customer }} · {{ record.document_date }}</p><p>{{ record.status }} · {{ money(record.total) }}</p></div>
+        <div><strong>{{ record.reference }}</strong><p>{{ record.entity_name }} · {{ record.customer }} · {{ record.document_date }}</p><p v-if="isInvoice && record.purchase_order">BC : {{record.purchase_order}}</p><p>{{ record.status }} · {{ money(record.total) }}</p></div>
         <button type="button" class="light compact" :disabled="historyBusy" @click="openDocument(record)">Ouvrir</button>
       </div>
       <div v-if="!demo && remoteTotal > historyPageSize" class="history-toolbar">
@@ -295,8 +303,9 @@ async function exportPdf() {
         <label>Titre de la prestation<input v-model="draft.title" required maxlength="180" placeholder="Ex. Entretien des locaux" /></label>
         <label>Client<textarea v-model="draft.customer" required maxlength="300" rows="2" /></label>
         <label>Date<input v-model="draft.date" type="date" required /></label>
-        <label v-if="historyReady">Statut administratif<select v-model="status"><option v-for="state in statuses" :key="state">{{ state }}</option></select></label>
-        <label>Référence du brouillon<input v-model="draft.reference" :readonly="automaticReference || !!editingId" maxlength="60" /></label>
+        <label v-if="historyReady">Statut administratif<select v-model="status"><option v-for="state in documentStatuses" :key="state">{{ state }}</option></select></label>
+        <label :class="{full:isInvoice}">{{ isInvoice?'Numéro de facture':'Référence du brouillon' }}<input v-model="draft.reference" :readonly="automaticReference || !!editingId" maxlength="60" /></label>
+        <label v-if="isInvoice" class="full">BC (bon de commande)<input v-model="draft.purchaseOrder" maxlength="100" placeholder="Ex. BC-2026-045" /></label>
         <label v-if="!editingId" class="check"><input v-model="automaticReference" type="checkbox" /> Générer automatiquement la référence</label>
         <button v-if="automaticReference && !editingId" type="button" class="light compact" @click="token = newReferenceToken()">Nouvelle référence</button>
       </section>
@@ -363,10 +372,10 @@ async function exportPdf() {
       <section class="paper" :class="{ 'sime-paper': entity.code === 'SIME' }" :style="{ '--accent': entity.accent_color, '--on-accent': accentInk }">
         <div class="paper-head">
           <div><img v-if="entity.logo_data" :src="entity.logo_data" alt="Logo de l’entité" /><h2>{{ entity.name }}</h2><p v-if="brand">{{ brand.subtitle }}</p><p class="multiline">{{ entity.header_text }}</p></div>
-          <div><ul v-if="brand?.activities.length" class="activities"><li v-for="activity in brand.activities" :key="activity">{{ activity }} ·</li></ul><div class="document-type"><strong>PRO FORMA</strong><small>{{ demo ? 'BROUILLON DE TEST' : 'BROUILLON' }}</small></div></div>
+          <div><ul v-if="brand?.activities.length" class="activities"><li v-for="activity in brand.activities" :key="activity">{{ activity }} ·</li></ul><div class="document-type"><strong>{{ isInvoice?'FACTURE':'PRO FORMA' }}</strong><small v-if="demo || !isInvoice || invoiceExportStatus(status as InvoiceStatus)">{{ demo ? 'BROUILLON DE TEST' : isInvoice?invoiceExportStatus(status as InvoiceStatus):'BROUILLON' }}</small></div></div>
         </div>
         <h3 class="paper-title">{{ draft.title || 'Titre de la prestation' }}</h3>
-        <div class="client-box"><div><small>CLIENT</small><strong class="multiline">{{ draft.customer || 'Client' }}</strong></div><div><small>DATE</small><strong>{{ draft.date.split('-').reverse().join('/') }}</strong><small>RÉFÉRENCE</small><span>{{ draft.reference || '—' }}</span></div></div>
+        <div class="client-box"><div><small>CLIENT</small><strong class="multiline">{{ draft.customer || 'Client' }}</strong></div><div><small>DATE</small><strong>{{ draft.date.split('-').reverse().join('/') }}</strong><small>{{ isInvoice?'N° FACTURE':'RÉFÉRENCE' }}</small><span>{{ draft.reference || '—' }}</span><span v-if="isInvoice && draft.purchaseOrder?.trim()" class="bc-line"><b>BC :</b> {{ draft.purchaseOrder.trim() }}</span></div></div>
         <div class="table-scroll"><table><thead><tr><th v-if="showVisuals" scope="col">Visuel</th><th>Désignation</th><th>Unité</th><th>Qté</th><th>P.U.</th><th>Montant</th></tr></thead><tbody>
           <tr v-for="(line,i) in draft.lines" :key="i"><td v-if="showVisuals" class="visual-cell"><img v-if="line.image_data" :src="line.image_data" alt="Visuel de l’article" /></td><td>{{ line.description || 'Article / prestation' }}</td><td>{{ line.unit }}</td><td>{{ line.quantity }}</td><td>{{ money(line.unitPrice) }}</td><td>{{ totals ? money(totals.amounts[i]!) : '—' }}</td></tr>
         </tbody></table></div>
@@ -381,10 +390,10 @@ async function exportPdf() {
             <section v-if="brand.partnerLogo"><h5>PARTENAIRE</h5><img :src="brand.partnerLogo" alt="Partenaire PUTZI" /><p v-if="brand.partnerCaption" class="multiline">{{ brand.partnerCaption }}</p></section>
           </div><p class="multiline">{{ entity.footer_text }}</p></footer>
       </section>
-      <button type="submit" :disabled="!totals || logoBusy || imageBusy || exporting">{{ exporting ? 'Préparation…' : 'Télécharger le PDF brouillon' }}</button>
+      <button type="submit" :disabled="!totals || logoBusy || imageBusy || exporting">{{ exporting ? 'Préparation…' : isInvoice?'Télécharger le PDF':'Télécharger le PDF brouillon' }}</button>
       <button type="button" class="light" :disabled="!totals || logoBusy || imageBusy || exporting" @click="exportWord">Télécharger Word (.docx)</button>
       <button v-if="historyReady" type="button" class="light" :disabled="historyBusy || !totals || logoBusy || imageBusy || exporting" @click="storeDocument">{{ historyBusy?'Enregistrement / chargement…':editingId?'Enregistrer les modifications':'Enregistrer dans l’historique' }}</button>
-      <p class="hint">{{ demo ? 'Enregistrement facultatif sur cet appareil uniquement. Les documents de test ne sont pas synchronisés.' : 'Enregistrez le brouillon pour le retrouver sur les autres postes autorisés.' }}</p>
+      <p class="hint">{{ demo ? 'Enregistrement facultatif sur cet appareil uniquement. Les documents de test ne sont pas synchronisés.' : 'Enregistrez le document pour le retrouver sur les autres postes autorisés.' }}</p>
     </aside>
     </form>
   </section>
@@ -408,7 +417,7 @@ label { display:grid; gap:5px; } input,select,textarea { width:100%; min-width:0
 .paper-head h2 { margin:6px 0; font-size:19px; } .paper-head img { max-width:145px; max-height:70px; object-fit:contain; } .paper-head p,.paper p { margin:0; font-size:12px; color:#52657a; }
 .document-type { background:var(--accent); color:var(--on-accent); padding:12px; border-radius:6px; display:grid; gap:3px; } .document-type strong { font-size:18px; } .document-type small { font-size:9px; letter-spacing:.5px; }
 .paper-title { font-size:19px; margin:0; } .multiline { white-space:pre-wrap; }
-.client-box { background:#f0f5f8; border-radius:6px; padding:12px; display:grid; grid-template-columns:1.4fr 1fr; gap:12px; font-size:12px; } .client-box div { display:grid; gap:3px; align-content:start; } .client-box small { color:#52657a; font-weight:700; font-size:10px; }
+.client-box { background:#f0f5f8; border-radius:6px; padding:12px; display:grid; grid-template-columns:1.4fr 1fr; gap:12px; font-size:12px; } .client-box div { display:grid; gap:3px; align-content:start; } .client-box span { overflow-wrap:anywhere; } .client-box small { color:#52657a; font-weight:700; font-size:10px; }
 .table-scroll { overflow-x:auto; } table { width:100%; border-collapse:collapse; font-size:11px; } td,th { padding:9px 6px; text-align:left; } th { background:var(--accent); color:var(--on-accent); } tbody tr:nth-child(even) { background:#f4f7fa; } td:nth-last-child(-n+3),th:nth-last-child(-n+3) { text-align:right; }
 dl { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0; font-size:13px; } dd { margin:0; text-align:right; } .net { background:var(--accent); color:var(--on-accent); border-radius:5px; display:flex; justify-content:space-between; gap:10px; align-items:center; padding:12px; font-size:12px; } .net strong { font-size:18px; } h4 { font-size:10px; margin:5px 0; }
 .signature { text-align:right; color:#52657a; font-size:11px; padding:8px 0 35px; } .paper-footer { border-top:1px solid #dce4ec; padding-top:10px; margin-top:auto; text-align:left; color:#52657a; font-size:10px; }

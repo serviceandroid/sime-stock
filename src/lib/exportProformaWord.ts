@@ -5,6 +5,7 @@ import type { EntityDraft } from './adminEntities'
 import { resolveContactIcon, iconLabels, type DocumentBrand } from './documentBrand'
 import {deliveryAsDocument,deliveryStatusLabel,validateDelivery,type DeliveryDraft,type DeliveryStatus} from './delivery'
 import {validateReceipt,type ReceiptDraft} from './receipt'
+import {validateInvoice,invoiceExportStatus,type InvoiceStatus} from './invoice'
 import { hasArticleImages, money, validateProforma, type ProformaDraft } from './proforma'
 
 const w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -26,7 +27,7 @@ const hex = (value:string,fallback:string) => /^#[0-9a-f]{6}$/i.test(value)?valu
 const ns = ' xmlns:w="'+w+'" xmlns:r="'+r+'" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'
 
 /** Native editable OOXML paragraphs, tables and images; no HTML disguised as Word. */
-export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, demo=false, brand?: DocumentBrand, receipt?:{draft:ReceiptDraft;issued:boolean},delivery?:{draft:DeliveryDraft;status?:DeliveryStatus},cash?:CashSheet): Uint8Array<ArrayBuffer> {
+export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, demo=false, brand?: DocumentBrand, receipt?:{draft:ReceiptDraft;issued:boolean},delivery?:{draft:DeliveryDraft;status?:DeliveryStatus},cash?:CashSheet,invoice?:InvoiceStatus): Uint8Array<ArrayBuffer> {
   const totals=validateProforma(draft)
   if (!entity.name.trim()) throw new Error('Le nom de l’entité est obligatoire.')
   const files: Record<string,Uint8Array>={}
@@ -57,7 +58,7 @@ export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, de
     (entity.code==='SIME'&&entity.logo_data&&entity.name==='SIME'?'':para(entity.name,{size:28,bold:true,color:accent}))+
     (brand?.subtitle?para(brand.subtitle,{size:17}):'')+(entity.header_text?para(entity.header_text,{size:17}):'')
   const type=(brand?.activities??[]).map(a=>para(a+' •',{size:16,right:true,color:accent})).join('')+
-    para(cash?'CAISSE':delivery?'LIVRAISON':receipt?'REÇU':'PRO FORMA',{bold:true,size:30,color:accent,right:true})+para(demo?'BROUILLON DE TEST':cash?cashSheetStatus(cash):delivery?deliveryStatusLabel(delivery.status):receipt?.issued?'PAIEMENT REÇU':'BROUILLON',{size:16,right:true,color:accent})
+    para(cash?'CAISSE':delivery?'LIVRAISON':receipt?'REÇU':invoice?'FACTURE':'PRO FORMA',{bold:true,size:30,color:accent,right:true})+para(demo?'BROUILLON DE TEST':cash?cashSheetStatus(cash):delivery?deliveryStatusLabel(delivery.status):receipt?.issued?'PAIEMENT REÇU':invoice?invoiceExportStatus(invoice):'BROUILLON',{size:16,right:true,color:accent})
   add('word/header1.xml',xml('<w:hdr'+ns+'>'+table([6800,3400],[row([cell(identity,6800),cell(type,3400)])])+para('',{after:0})+'</w:hdr>'))
   const groups=(brand?.footer??[]).filter(g=>g.lines.some(l=>l.text.trim())).map(g=>para(g.title,{bold:true,color:accent,size:15})+g.lines.filter(l=>l.text.trim()).map(l=>para(iconLabels[resolveContactIcon(l)]+' : '+l.text,{size:14,after:25})).join(''))
   if(brand?.partnerLogo) groups.push(para('PARTENAIRE',{bold:true,color:accent,size:15})+picture(brand.partnerLogo,30,10,footerRels)+para(brand.partnerCaption??'',{size:14}))
@@ -79,7 +80,7 @@ export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, de
   body.push(summary('NET À PAYER',money(totals.total),true))
   if(draft.notes.trim()) body.push(row([cell(para('CONDITIONS ET OBSERVATIONS',{bold:true,keep:true})+para(draft.notes,{keep:true}),width,undefined,n)]))
   body.push(row([cell(para('Signature et cachet',{right:true,after:600}),width,undefined,n)]))
-  const info=table([6100,4100],[row([cell(para(cash?'BÉNÉFICIAIRE':delivery?'DESTINATAIRE':receipt?'REÇU DE':'CLIENT',{bold:true,size:16,keep:true})+para(draft.customer,{bold:true,keep:true}),6100,light),cell(para('DATE · '+draft.date.split('-').reverse().join('/'),{size:17,keep:true})+para('RÉFÉRENCE',{bold:true,size:16,keep:true})+para(draft.reference||'—',{size:17,keep:true}),4100,light)])])
+  const info=table([6100,4100],[row([cell(para(cash?'BÉNÉFICIAIRE':delivery?'DESTINATAIRE':receipt?'REÇU DE':'CLIENT',{bold:true,size:16,keep:true})+para(draft.customer,{bold:true,keep:true}),6100,light),cell(para('DATE · '+draft.date.split('-').reverse().join('/'),{size:17,keep:true})+para(invoice?'N° FACTURE':'RÉFÉRENCE',{bold:true,size:16,keep:true})+para(draft.reference||'—',{size:17,keep:true})+(invoice&&draft.purchaseOrder?.trim()?para('BC : '+draft.purchaseOrder.trim(),{size:17,bold:true,keep:true}):''),4100,light)])])
   // Word adapts the page breaks; keepNext joins the final article to the totals.
   let content=para(draft.title,{size:28,bold:true,keep:true,after:120})+info+para('',{keep:true,after:80})+table(cols,[head,...body])+para('',{after:0})
   if(receipt){
@@ -149,4 +150,14 @@ export function downloadCashSheetWord(entity:EntityDraft,sheet:CashSheet,brand?:
  const url=URL.createObjectURL(new Blob([createCashSheetWord(entity,sheet,brand)],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}))
  const a=document.createElement('a');a.href=url;a.download='FICHE-'+sheet.move.reference+'.docx';document.body.appendChild(a)
  try{a.click()}finally{a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000)}
+}
+
+export function createInvoiceWord(entity:EntityDraft,draft:ProformaDraft,status:InvoiceStatus='Brouillon',demo=false,brand?:DocumentBrand){
+ validateInvoice(draft)
+ return createProformaWord(entity,draft,demo,brand,undefined,undefined,undefined,status)
+}
+export function downloadInvoiceWord(entity:EntityDraft,draft:ProformaDraft,status:InvoiceStatus='Brouillon',demo=false,brand?:DocumentBrand){
+ const url=URL.createObjectURL(new Blob([createInvoiceWord(entity,draft,status,demo,brand)],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}))
+ const link=document.createElement('a');link.href=url;link.download=draft.reference.replace(/[^a-zA-Z0-9_.-]/g,'_')+'.docx'
+ document.body.appendChild(link);try{link.click()}finally{link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000)}
 }
