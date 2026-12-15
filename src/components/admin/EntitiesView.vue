@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocumentFooter from './DocumentFooter.vue'
 import { computed, onMounted, ref } from 'vue'
 import { emptyEntity, listEntities, readLogo, saveEntity, type AdminEntity, type EntityDraft } from '../../lib/adminEntities'
 
@@ -10,6 +11,7 @@ const ready = ref(false)
 const error = ref('')
 const notice = ref('')
 const initial = ref(JSON.stringify(draft.value))
+const brand = computed(() => entities.value.find(e=>e.id===selected.value)?.document_brand??undefined)
 const dirty = computed(() => JSON.stringify(draft.value) !== initial.value)
 function choose(entity?: AdminEntity) {
   if (dirty.value && !window.confirm('Abandonner les modifications non enregistrées ?')) return
@@ -97,7 +99,7 @@ onMounted(load)
           <h3>{{ draft.name || 'Nom de l’entité' }}</h3>
           <p>{{ draft.header_text || 'Coordonnées à renseigner' }}</p>
           <div class="sample">APERÇU · DOCUMENT NON ÉMIS</div>
-          <p class="foot">{{ draft.footer_text || 'Pied de page à renseigner' }}</p>
+          <DocumentFooter :entity="draft" :brand="brand"/>
         </div>
         <small>Configuration interne uniquement. Aucun document fiscal ni mouvement de stock n’est généré.</small>
       </div>

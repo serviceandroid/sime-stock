@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import DocumentFooter from './DocumentFooter.vue'
 import {computed,onMounted,ref,watch} from 'vue'
 import {listEntities,readLogo,validateEntity,type AdminEntity,type EntityDraft} from '../../lib/adminEntities'
-import {defaultBrand,iconLabels,iconPaths,resolveContactIcon,type DocumentBrand} from '../../lib/documentBrand'
+import {defaultBrand,iconLabels,type DocumentBrand} from '../../lib/documentBrand'
 import {newDelivery,deliveryReference,validateDelivery,deliveryStatusLabel} from '../../lib/delivery'
 import {issueDelivery,listDeliveries,readDelivery,updateDeliveryStatus,type DeliveryItem,type SavedDelivery} from '../../lib/deliveryRemote'
 import {searchArticles,catalogueLine,type CatalogueArticle} from '../../lib/proformaCatalogue'
@@ -121,7 +122,7 @@ function addCatalogue(article:CatalogueArticle,variant?:Variant){
   <h3>{{draft.title}}</h3><div class="info"><strong>Destinataire : {{draft.customer||'—'}}</strong><p>{{draft.date}} · {{draft.reference}}</p></div>
   <table><thead><tr><th>Désignation</th><th>Unité</th><th>Qté</th></tr></thead><tbody><tr v-for="(line,i) in draft.lines" :key="i"><td>{{line.description||'—'}}</td><td>{{line.unit}}</td><td>{{line.quantity}}</td></tr></tbody></table>
   <p v-if="draft.address">Lieu : {{draft.address}}</p><p v-if="draft.orderReference">Référence liée : {{draft.orderReference}}</p><p>{{draft.notes}}</p><div class="signatures"><p>Remis par : {{draft.deliveredBy||'—'}}<br/>Signature et cachet</p><p>Reçu par : {{draft.receivedBy||'—'}}<br/>Signature et cachet</p></div>
-  <footer><div v-for="group in brand?.footer" :key="group.title"><strong>{{group.title}}</strong><p v-for="line in group.lines.filter(l=>l.text.trim())" :key="line.text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path :d="iconPaths[resolveContactIcon(line)]"/></svg> {{line.text}}</p></div><div v-if="brand?.partnerLogo"><img :src="brand.partnerLogo" alt="Partenaire"/><p>{{brand.partnerCaption}}</p></div><p>{{identity.footer_text}}</p></footer></article>
+<DocumentFooter :entity="identity" :brand="brand" /></article>
   <div class="actions"><button :disabled="busy||!valid||saved?.status==='Annulé'" @click="download('pdf')">Télécharger PDF</button><button :disabled="busy||!valid||saved?.status==='Annulé'" @click="download('word')">Télécharger Word</button></div>
   <small>Les exemplaires non enregistrés portent la mention BROUILLON.</small></aside>
  </div>

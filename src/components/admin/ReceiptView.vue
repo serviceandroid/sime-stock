@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import DocumentFooter from './DocumentFooter.vue'
 import {computed,onMounted,ref,watch} from 'vue'
 import {listEntities,readLogo,validateEntity,type AdminEntity,type EntityDraft} from '../../lib/adminEntities'
-import {defaultBrand,iconLabels,iconPaths,resolveContactIcon,type DocumentBrand} from '../../lib/documentBrand'
+import {defaultBrand,iconLabels,type DocumentBrand} from '../../lib/documentBrand'
 import {newReceipt,receiptReference,validateReceipt,paymentMethods,amountInWords} from '../../lib/receipt'
 import {money} from '../../lib/proforma'
 import {issueReceipt,listReceipts,readReceipt,cancelReceipt,type ReceiptItem,type SavedReceipt} from '../../lib/receiptRemote'
@@ -133,7 +134,7 @@ async function download(format:'pdf'|'word'){
         <div class="info"><strong>Reçu de : {{draft.customer||'—'}}</strong><p>Date : {{draft.date}} · {{draft.reference}}</p></div>
         <p><strong>Motif :</strong> {{draft.reason||'—'}}</p><p><strong>Mode :</strong> {{draft.method}}</p><p v-if="draft.paymentReference">Réf. paiement : {{draft.paymentReference}}</p>
         <div class="amount"><span>MONTANT REÇU</span><strong>{{money(draft.amount||0)}}</strong></div><p>{{words}}</p><p>Reçu par : {{draft.receivedBy||'—'}}</p><p>{{draft.notes}}</p><p class="signature">Signature et cachet du réceptionnaire</p>
-        <footer><div v-for="group in brand?.footer" :key="group.title"><strong>{{group.title}}</strong><p v-for="line in group.lines.filter(l=>l.text.trim())" :key="line.text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path :d="iconPaths[resolveContactIcon(line)]" :fill="['facebook','twitter'].includes(resolveContactIcon(line))?'currentColor':'none'"/></svg> {{line.text}}</p></div><div v-if="brand?.partnerLogo"><img :src="brand.partnerLogo" alt="Partenaire"/><p>{{brand.partnerCaption}}</p></div><p>{{identity.footer_text}}</p></footer>
+<DocumentFooter :entity="identity" :brand="brand" />
       </article>
       <div class="actions"><button :disabled="busy||!valid||saved?.status==='Annulé'" @click="download('pdf')">Télécharger PDF</button><button :disabled="busy||!valid||saved?.status==='Annulé'" @click="download('word')">Télécharger Word</button></div>
       <small>Avant enregistrement, le document porte la mention BROUILLON. Un reçu annulé ne peut pas être réexporté.</small>

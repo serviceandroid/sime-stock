@@ -2,10 +2,12 @@ import {cashSheetDocument,cashSheetFields,cashSheetStatus,type CashSheet} from '
 import { zipSync, strToU8 } from 'fflate'
 import { jsPDF } from 'jspdf'
 import type { EntityDraft } from './adminEntities'
-import { resolveContactIcon, iconLabels, type DocumentBrand } from './documentBrand'
+import { type DocumentBrand } from './documentBrand'
 import {deliveryAsDocument,deliveryStatusLabel,validateDelivery,type DeliveryDraft,type DeliveryStatus} from './delivery'
 import {validateReceipt,type ReceiptDraft} from './receipt'
 import {validateInvoice,invoiceExportStatus,type InvoiceStatus} from './invoice'
+import {footerColumns,layoutFooter,footerTextLines,fitFooterText} from './documentFooter'
+import {letterDate,letterFilename,validateLetter,type LetterDraft} from './letter'
 import { hasArticleImages, money, validateProforma, type ProformaDraft } from './proforma'
 
 const w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -13,12 +15,12 @@ const r = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const rel = 'http://schemas.openxmlformats.org/package/2006/relationships'
 const xml = (content: string) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + content
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
-type P = { size?: number; color?: string; bold?: boolean; right?: boolean; keep?: boolean; after?: number }
+type P = { size?: number; color?: string; bold?: boolean; right?: boolean; keep?: boolean; after?: number; align?: 'center'|'left'|'right'; font?:string; before?:number }
 function para(value: string, opt: P = {}) {
   const text = value.split(/\r?\n/).map(v=>'<w:t xml:space="preserve">'+esc(v)+'</w:t>').join('<w:br/>')
-  return '<w:p><w:pPr>'+(opt.keep?'<w:keepNext/>':'')+'<w:spacing w:after="'+(opt.after??45)+'"/>'+(opt.right?'<w:jc w:val="right"/>':'')+'</w:pPr><w:r><w:rPr>'+(opt.bold?'<w:b/>':'')+'<w:color w:val="'+(opt.color??'172B42')+'"/><w:sz w:val="'+(opt.size??19)+'"/></w:rPr>'+text+'</w:r></w:p>'
+  return '<w:p><w:pPr>'+(opt.keep?'<w:keepNext/>':'')+'<w:spacing w:before="'+(opt.before??0)+'" w:after="'+(opt.after??45)+'"/>'+(opt.align||opt.right?'<w:jc w:val="'+(opt.align??'right')+'"/>':'')+'</w:pPr><w:r><w:rPr>'+(opt.font?'<w:rFonts w:ascii="'+opt.font+'" w:hAnsi="'+opt.font+'"/>':'')+(opt.bold?'<w:b/>':'')+'<w:color w:val="'+(opt.color??'172B42')+'"/><w:sz w:val="'+(opt.size??19)+'"/></w:rPr>'+text+'</w:r></w:p>'
 }
-const cell = (content: string, width: number, fill?: string, span=1) => '<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/>'+(span>1?'<w:gridSpan w:val="'+span+'"/>':'')+(fill?'<w:shd w:val="clear" w:fill="'+fill+'"/>':'')+'<w:vAlign w:val="center"/></w:tcPr>'+content+'</w:tc>'
+const cell = (content: string, width: number, fill?: string, span=1,footer=false,separator=false) => '<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/>'+(span>1?'<w:gridSpan w:val="'+span+'"/>':'')+(separator?'<w:tcBorders><w:right w:val="single" w:sz="4" w:color="CBD5DC"/></w:tcBorders>':'')+(fill?'<w:shd w:val="clear" w:fill="'+fill+'"/>':'')+(footer?'<w:noWrap/><w:tcMar><w:left w:w="130" w:type="dxa"/><w:right w:w="130" w:type="dxa"/></w:tcMar><w:vAlign w:val="top"/>':'<w:vAlign w:val="center"/>')+'</w:tcPr>'+content+'</w:tc>'
 const row = (cells: string[], head=false) => '<w:tr><w:trPr><w:cantSplit/>'+(head?'<w:tblHeader/>':'')+'</w:trPr>'+cells.join('')+'</w:tr>'
 const table = (widths: number[], rows: string[]) => '<w:tbl><w:tblPr><w:tblW w:w="'+widths.reduce((a,b)=>a+b,0)+'" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="70" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>'+widths.map(n=>'<w:gridCol w:w="'+n+'"/>').join('')+'</w:tblGrid>'+rows.join('')+'</w:tbl>'
 const relationships = (items: string[]) => xml('<Relationships xmlns="'+rel+'">'+items.join('')+'</Relationships>')
@@ -27,7 +29,7 @@ const hex = (value:string,fallback:string) => /^#[0-9a-f]{6}$/i.test(value)?valu
 const ns = ' xmlns:w="'+w+'" xmlns:r="'+r+'" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'
 
 /** Native editable OOXML paragraphs, tables and images; no HTML disguised as Word. */
-export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, demo=false, brand?: DocumentBrand, receipt?:{draft:ReceiptDraft;issued:boolean},delivery?:{draft:DeliveryDraft;status?:DeliveryStatus},cash?:CashSheet,invoice?:InvoiceStatus): Uint8Array<ArrayBuffer> {
+export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, demo=false, brand?: DocumentBrand, receipt?:{draft:ReceiptDraft;issued:boolean},delivery?:{draft:DeliveryDraft;status?:DeliveryStatus},cash?:CashSheet,invoice?:InvoiceStatus,letter?:LetterDraft): Uint8Array<ArrayBuffer> {
   const totals=validateProforma(draft)
   if (!entity.name.trim()) throw new Error('Le nom de l’entité est obligatoire.')
   const files: Record<string,Uint8Array>={}
@@ -39,7 +41,7 @@ export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, de
   const headerRels:string[]=[],footerRels:string[]=[]
   const imageReader=new jsPDF()
   let imageId=0
-  function picture(data:string|null|undefined, maxWidth:number,maxHeight:number, links:string[], keep=false) {
+  function picture(data:string|null|undefined, maxWidth:number,maxHeight:number, links:string[], keep=false,center=false) {
     if (!data) return para('',{keep})
     const match=/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data)
     if(!match) throw new Error('Image non compatible avec Word.')
@@ -51,20 +53,34 @@ export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, de
     if (!Number.isFinite(cx)||!Number.isFinite(cy)||cx<1||cy<1) throw new Error('Dimensions d’image invalides.')
     files['word/media/'+name]=Uint8Array.from(atob(match[2]!),c=>c.charCodeAt(0))
     links.push(relationship(rid,'image','media/'+name))
-    return '<w:p><w:pPr>'+(keep?'<w:keepNext/>':'')+'<w:spacing w:after="30"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+id+'" name="Image '+id+'"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+id+'" name="'+name+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'+rid+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>'
+    return '<w:p><w:pPr>'+(keep?'<w:keepNext/>':'')+(center?'<w:jc w:val="center"/>':'')+'<w:spacing w:after="30"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+id+'" name="Image '+id+'"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+id+'" name="'+name+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'+rid+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>'
   }
   const width=10200
   const identity=(entity.logo_data?picture(entity.logo_data,60,22,headerRels):'')+
     (entity.code==='SIME'&&entity.logo_data&&entity.name==='SIME'?'':para(entity.name,{size:28,bold:true,color:accent}))+
     (brand?.subtitle?para(brand.subtitle,{size:17}):'')+(entity.header_text?para(entity.header_text,{size:17}):'')
   const type=(brand?.activities??[]).map(a=>para(a+' •',{size:16,right:true,color:accent})).join('')+
-    para(cash?'CAISSE':delivery?'LIVRAISON':receipt?'REÇU':invoice?'FACTURE':'PRO FORMA',{bold:true,size:30,color:accent,right:true})+para(demo?'BROUILLON DE TEST':cash?cashSheetStatus(cash):delivery?deliveryStatusLabel(delivery.status):receipt?.issued?'PAIEMENT REÇU':invoice?invoiceExportStatus(invoice):'BROUILLON',{size:16,right:true,color:accent})
-  add('word/header1.xml',xml('<w:hdr'+ns+'>'+table([6800,3400],[row([cell(identity,6800),cell(type,3400)])])+para('',{after:0})+'</w:hdr>'))
-  const groups=(brand?.footer??[]).filter(g=>g.lines.some(l=>l.text.trim())).map(g=>para(g.title,{bold:true,color:accent,size:15})+g.lines.filter(l=>l.text.trim()).map(l=>para(iconLabels[resolveContactIcon(l)]+' : '+l.text,{size:14,after:25})).join(''))
-  if(brand?.partnerLogo) groups.push(para('PARTENAIRE',{bold:true,color:accent,size:15})+picture(brand.partnerLogo,30,10,footerRels)+para(brand.partnerCaption??'',{size:14}))
-  const widths=groups.map((_,i)=>i===groups.length-1?width-Math.floor(width/groups.length)*(groups.length-1):Math.floor(width/groups.length))
+    (letter?(demo?para('BROUILLON DE TEST',{size:16,right:true,color:accent}):''):para(cash?'CAISSE':delivery?'LIVRAISON':receipt?'REÇU':invoice?'FACTURE':'PRO FORMA',{bold:true,size:30,color:accent,right:true})+para(demo?'BROUILLON DE TEST':cash?cashSheetStatus(cash):delivery?deliveryStatusLabel(delivery.status):receipt?.issued?'PAIEMENT REÇU':invoice?invoiceExportStatus(invoice):'BROUILLON',{size:16,right:true,color:accent}))
+  add('word/header1.xml',xml('<w:hdr'+ns+'>'+table([6800,3400],[row([cell(identity,6800),cell(type||para(''),3400)])])+para('',{after:0})+'</w:hdr>'))
+  const measure=(text:string,size:number,bold=false)=>{
+    imageReader.setFont('helvetica',bold?'bold':'normal');imageReader.setFontSize(size)
+    return imageReader.getTextWidth(text)*1.15
+  }
+  const layout=layoutFooter(footerColumns(entity.code,brand),measure)
+  const fontSize=Math.floor(layout.size*2)
+  const footerHtml=layout.bands.map(band=>{
+   const widths=band.columns.map(c=>Math.floor(c.width/180*width))
+   widths[widths.length-1]!+=width-widths.reduce((a,b)=>a+b,0)
+   return table(widths,[row(band.columns.map(({column,width:columnWidth},i)=>{
+    const opt:P={size:fontSize,font:'Arial',after:25,...(column.partner?{align:'center'}:{})}
+    const content=para(column.title,{...opt,bold:true,color:accent})+
+      (column.partner?picture(column.partner,Math.max(8,columnWidth-6),9,footerRels,false,true)+column.caption.map(t=>para(t,opt)).join(''):column.lines.map(l=>para(l.text,opt)).join(''))
+    return cell(content,widths[i]!,light,1,true,i<band.columns.length-1)
+   }))])
+  }).join('')
   const pageField='<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple><w:r><w:t xml:space="preserve"> / </w:t></w:r><w:fldSimple w:instr="NUMPAGES"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>'
-  add('word/footer1.xml',xml('<w:ftr'+ns+'>'+(groups.length?table(widths,[row(groups.map((g,i)=>cell(g,widths[i]!,light)))]):'')+(entity.footer_text?para(entity.footer_text,{size:15}):'')+pageField+'</w:ftr>'))
+  const freeFooter=footerTextLines(entity.footer_text).map(t=>para(t,{font:'Arial',size:Math.floor(fitFooterText(t,measure,180)*2),after:0})).join('')
+  add('word/footer1.xml',xml('<w:ftr'+ns+'>'+footerHtml+freeFooter+pageField+'</w:ftr>'))
   const images=hasArticleImages(draft), cols=images?[1250,3000,950,700,2150,2150]:[3800,1100,850,2225,2225]
   const n=cols.length
   const head=row([...(images?['Visuel']:[]),'Désignation','Unité','Qté','Prix unitaire','Montant'].map((v,i)=>cell(para(v,{bold:true,color:onAccent,size:17,keep:true}),cols[i]!,accent)),true)
@@ -100,6 +116,17 @@ export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, de
   if(cash){
     const fields=cashSheetFields(cash)
     content=para(draft.title,{size:28,bold:true,keep:true})+info+para('',{keep:true})+table([3000,7200],fields.map(([k,v])=>row([cell(para(k,{bold:true,keep:true}),3000,light),cell(para(v,{keep:k===fields[fields.length-1]![0]}),7200)])))+table([5100,5100],[row([cell(para('Signature de l’émetteur : '+cash.move.sender,{after:650}),5100),cell(para('Signature du réceptionnaire : '+cash.move.receiver,{after:650}),5100)])])
+  }
+  if(letter){
+   const opt:P={font:'Times New Roman',size:23,color:'171717',after:150}
+   const block=(value:string,options:P={})=>value.trim()?para(value,{...opt,...options}):''
+   content=block(letterDate(letter),{right:true,after:220,keep:true})+
+    table([4800,5400],[row([cell(para(''),4800),cell(block('À',{bold:true,keep:true})+block(letter.recipient,{bold:true,keep:true}),5400)])])+
+    block('Objet : '+letter.subject,{bold:true,before:200,keep:true})+
+    (letter.reference.trim()?block('Réf. : '+letter.reference,{keep:true}):'')+
+    block(letter.salutation,{before:150,keep:true})+
+    letter.body.split(/\n\s*\n/).map(p=>block(p,{align:'left'})).join('')+
+    block(letter.closing,{align:'left'})+block(letter.signer,{right:true,bold:true,before:400,after:300})
   }
   add('word/document.xml',xml('<w:document'+ns+'><w:body>'+content+'<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/><w:footerReference w:type="default" r:id="rIdFooter"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="3200" w:right="853" w:bottom="3000" w:left="853" w:header="450" w:footer="450" w:gutter="0"/></w:sectPr></w:body></w:document>'))
   add('word/_rels/document.xml.rels',relationships(docRels))
@@ -159,5 +186,16 @@ export function createInvoiceWord(entity:EntityDraft,draft:ProformaDraft,status:
 export function downloadInvoiceWord(entity:EntityDraft,draft:ProformaDraft,status:InvoiceStatus='Brouillon',demo=false,brand?:DocumentBrand){
  const url=URL.createObjectURL(new Blob([createInvoiceWord(entity,draft,status,demo,brand)],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}))
  const link=document.createElement('a');link.href=url;link.download=draft.reference.replace(/[^a-zA-Z0-9_.-]/g,'_')+'.docx'
+ document.body.appendChild(link);try{link.click()}finally{link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000)}
+}
+
+export function createLetterWord(entity:EntityDraft,draft:LetterDraft,brand?:DocumentBrand,demo=false){
+ validateLetter(draft)
+ const shim:ProformaDraft={title:'Courrier',customer:'Courrier',date:draft.date,reference:'',notes:'',lines:[{description:'Courrier',unit:'unité',quantity:1,unitPrice:0}],discountRate:0,taxEnabled:false,taxRate:0}
+ return createProformaWord(entity,shim,demo,brand,undefined,undefined,undefined,undefined,draft)
+}
+export function downloadLetterWord(entity:EntityDraft,draft:LetterDraft,brand?:DocumentBrand,demo=false){
+ const url=URL.createObjectURL(new Blob([createLetterWord(entity,draft,brand,demo)],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}))
+ const link=document.createElement('a');link.href=url;link.download=letterFilename(draft)+'.docx'
  document.body.appendChild(link);try{link.click()}finally{link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000)}
 }

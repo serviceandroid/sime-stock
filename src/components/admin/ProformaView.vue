@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import DocumentFooter from './DocumentFooter.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { listEntities, emptyEntity, readLogo, saveEntityBrand, type EntityDraft } from '../../lib/adminEntities'
-import { defaultBrand, draftReference, newReferenceToken, iconLabels, iconPaths, resolveContactIcon, type DocumentBrand } from '../../lib/documentBrand'
+import { defaultBrand, draftReference, newReferenceToken, iconLabels, type DocumentBrand } from '../../lib/documentBrand'
 import { calculateProforma, money, newLine, newProforma, hasArticleImages, readArticleImage, type ProformaLine } from '../../lib/proforma'
 
 import { loadHistory, persistHistory, saveSnapshot, statuses, type SavedProforma, type BillingStatus, type DocumentKind } from '../../lib/proformaHistory'
@@ -384,11 +385,7 @@ async function exportPdf() {
         <p v-else class="error">Vérifiez les quantités, prix et taux.</p>
         <div v-if="draft.notes"><h4>CONDITIONS ET OBSERVATIONS</h4><p class="multiline">{{ draft.notes }}</p></div>
         <div class="signature">Signature et cachet</div>
-        <footer class="paper-footer">
-          <div v-if="brand" class="foot-groups" :style="{ background:brand.light }">
-            <section v-for="group in brand.footer.filter(g=>g.lines.some(l=>l.text.trim()))" :key="group.title"><h5>{{ group.title }}</h5><div v-for="entry in group.lines.filter(l=>l.text.trim())" :key="entry.text" class="contact-line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="iconPaths[resolveContactIcon(entry)]" :fill="['facebook', 'twitter'].includes(resolveContactIcon(entry)) ? 'currentColor' : 'none'" :stroke="['facebook', 'twitter'].includes(resolveContactIcon(entry)) ? 'none' : 'currentColor'" /></svg><span>{{ entry.text }}</span></div></section>
-            <section v-if="brand.partnerLogo"><h5>PARTENAIRE</h5><img :src="brand.partnerLogo" alt="Partenaire PUTZI" /><p v-if="brand.partnerCaption" class="multiline">{{ brand.partnerCaption }}</p></section>
-          </div><p class="multiline">{{ entity.footer_text }}</p></footer>
+<DocumentFooter :entity="entity" :brand="brand" />
       </section>
       <button type="submit" :disabled="!totals || logoBusy || imageBusy || exporting">{{ exporting ? 'Préparation…' : isInvoice?'Télécharger le PDF':'Télécharger le PDF brouillon' }}</button>
       <button type="button" class="light" :disabled="!totals || logoBusy || imageBusy || exporting" @click="exportWord">Télécharger Word (.docx)</button>
@@ -420,18 +417,13 @@ label { display:grid; gap:5px; } input,select,textarea { width:100%; min-width:0
 .client-box { background:#f0f5f8; border-radius:6px; padding:12px; display:grid; grid-template-columns:1.4fr 1fr; gap:12px; font-size:12px; } .client-box div { display:grid; gap:3px; align-content:start; } .client-box span { overflow-wrap:anywhere; } .client-box small { color:#52657a; font-weight:700; font-size:10px; }
 .table-scroll { overflow-x:auto; } table { width:100%; border-collapse:collapse; font-size:11px; } td,th { padding:9px 6px; text-align:left; } th { background:var(--accent); color:var(--on-accent); } tbody tr:nth-child(even) { background:#f4f7fa; } td:nth-last-child(-n+3),th:nth-last-child(-n+3) { text-align:right; }
 dl { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0; font-size:13px; } dd { margin:0; text-align:right; } .net { background:var(--accent); color:var(--on-accent); border-radius:5px; display:flex; justify-content:space-between; gap:10px; align-items:center; padding:12px; font-size:12px; } .net strong { font-size:18px; } h4 { font-size:10px; margin:5px 0; }
-.signature { text-align:right; color:#52657a; font-size:11px; padding:8px 0 35px; } .paper-footer { border-top:1px solid #dce4ec; padding-top:10px; margin-top:auto; text-align:left; color:#52657a; font-size:10px; }
+.signature { text-align:right; color:#52657a; font-size:11px; padding:8px 0 35px; }
 .demo { padding:10px 14px; background:#fff4d5; color:#714900; border-radius:8px; margin:0; font-size:13px; }
 @media(min-width:1500px) { .line { grid-template-columns:2fr 1fr 1fr; } .line label:first-child { grid-column:auto; } }
 @media(max-width:1150px) { .editor-layout { grid-template-columns:1fr; } .preview-column { max-width:720px; width:100%; margin:auto; } }
 @media(max-width:500px) { .fields,.line { grid-template-columns:1fr; } .paper { padding:12px; } .document-type { padding:8px; } .document-type strong { font-size:13px; } }
 .activities { list-style:none; padding:0; margin:0 0 7px; text-align:right; color:var(--accent); font-size:10px; font-weight:700; }
 .foot-edit { border-top:1px solid #dce4ec; display:grid; gap:7px; padding-top:8px; }
-.foot-groups { display:flex; gap:8px; padding:9px; border-radius:4px; margin-bottom:10px; flex-wrap:wrap; }
-.foot-groups section { flex:1; min-width:95px; border-right:1px solid #cbd5dc; padding-right:7px; }
-.foot-groups section:last-child { border:0; }.foot-groups h5 { margin:0 0 5px;color:var(--accent);font-size:9px;}
-.contact-line { display:flex;gap:3px; align-items:start; font-size:9px; margin-bottom:4px; }
-.contact-line svg { flex:none;width:7px;height:7px;margin-top:2px;color:var(--accent); }.foot-groups img { max-width:100%;max-height:35px;object-fit:contain;}
 .sime-paper { border-top:1px solid #dce4ec; border-bottom:1px solid #dce4ec; border-left:10px solid var(--accent); }
 .line-visual { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:5px; border:1px dashed #b9c7d5; border-radius:8px; padding:8px; } .line-visual img { width:56px; height:56px; object-fit:contain; } .line-visual label { flex:1; min-width:130px; } .visual-cell { width:55px; min-width:42px; } .visual-cell img { max-width:48px; max-height:48px; object-fit:contain; display:block; margin:auto; }
 .history-toolbar { display:flex;flex-wrap:wrap;align-items:center;gap:8px; }

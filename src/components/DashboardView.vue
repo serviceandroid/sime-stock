@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import ProductsView from './ProductsView.vue'
 const EntitiesView = defineAsyncComponent(() => import('./admin/EntitiesView.vue'))
 const ProformaView = defineAsyncComponent(() => import('./admin/ProformaView.vue'))
+const LetterView = defineAsyncComponent(() => import('./admin/LetterView.vue'))
 const ReceiptView = defineAsyncComponent(() => import('./admin/ReceiptView.vue'))
 const DeliveryView = defineAsyncComponent(() => import('./admin/DeliveryView.vue'))
 const CashView = defineAsyncComponent(() => import('./admin/CashView.vue'))
@@ -12,7 +13,7 @@ const CashReportView = defineAsyncComponent(() => import('./admin/CashReportView
 const adminDemo = import.meta.env.VITE_ADMIN_DEMO === 'true'
 const adminEnabled = import.meta.env.VITE_ADMIN_V2_ENABLED === 'true'
 
-const activePage = ref<'dashboard' | 'products' | 'admin' | 'proforma' | 'invoice' | 'receipts' | 'deliveries' | 'cash' | 'cash-report'>('dashboard')
+const activePage = ref<'dashboard' | 'products' | 'admin' | 'proforma' | 'invoice' | 'letter' | 'receipts' | 'deliveries' | 'cash' | 'cash-report'>('dashboard')
 
 const props = defineProps<{
   fullName: string | null
@@ -156,6 +157,7 @@ onMounted(() => {
           <p class="nav-heading">DOCUMENTS</p>
           <button :aria-current="activePage === 'proforma' ? 'page' : undefined" @click="activePage = 'proforma'">Pro forma</button>
           <button :aria-current="activePage === 'invoice' ? 'page' : undefined" @click="activePage = 'invoice'">Factures</button>
+          <button :aria-current="activePage === 'letter' ? 'page' : undefined" @click="activePage = 'letter'">Courrier</button>
           <button v-if="realAdmin" :aria-current="activePage === 'receipts' ? 'page' : undefined" @click="activePage = 'receipts'">Reçus</button>
           <button v-if="realAdmin" :aria-current="activePage === 'deliveries' ? 'page' : undefined" @click="activePage = 'deliveries'">Bordereaux de livraison</button>
           <template v-if="realAdmin">
@@ -191,6 +193,7 @@ onMounted(() => {
     <ProductsView v-if="activePage === 'products'" />
     <ProformaView key="proforma" :sime-logo="logoUrl" :history-scope="profileId" :can-edit-identity="isOwner" v-else-if="activePage === 'proforma' && canAdmin" />
     <ProformaView key="invoice" kind="invoice" :sime-logo="logoUrl" :history-scope="profileId" :can-edit-identity="isOwner" v-else-if="activePage === 'invoice' && canAdmin" />
+    <LetterView :sime-logo="logoUrl" v-else-if="activePage === 'letter' && canAdmin" />
     <ReceiptView v-else-if="activePage === 'receipts' && realAdmin" />
     <DeliveryView v-else-if="activePage === 'deliveries' && realAdmin" />
     <CashView :is-owner="isOwner" v-else-if="activePage === 'cash' && realAdmin" />

@@ -38,7 +38,7 @@ export async function saveEntity(id: string | null, draft: EntityDraft): Promise
   const request = id
     ? supabase.from('admin_entities').update(fields).eq('id', id)
     : supabase.from('admin_entities').insert({ code, ...fields })
-  const { data, error } = await request.select('id,code,name,activity,header_text,footer_text,accent_color,logo_data,is_active').single()
+  const { data, error } = await request.select('id,code,name,activity,header_text,footer_text,accent_color,logo_data,is_active,document_brand').single()
   if (error) throw new Error(error.message)
   return data as AdminEntity
 }

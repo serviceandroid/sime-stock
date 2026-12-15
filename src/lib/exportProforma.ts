@@ -9,10 +9,22 @@ import type { EntityDraft } from './adminEntities'
 import {deliveryAsDocument,deliveryStatusLabel,validateDelivery,type DeliveryDraft,type DeliveryStatus} from './delivery'
 import {validateReceipt, type ReceiptDraft} from './receipt'
 import {validateInvoice,invoiceExportStatus,type InvoiceStatus} from './invoice'
+import {footerColumns,layoutFooter,footerTextLines,fitFooterText} from './documentFooter'
 import { money, validateProforma, hasArticleImages, type ProformaDraft } from './proforma'
 
 function clean(text: string) {
   return text.replace(/[\u202f\u00a0]/g, ' ').replace(/[’‘]/g, "'").replace(/[–—]/g, '-')
+}
+export function registerDocumentFonts(doc:jsPDF){
+  for (const [file, src, family, style] of [
+    ['Sans-Regular.ttf',sansRegular,'BrandSans','normal'],
+    ['Sans-Bold.ttf',sansBold,'BrandSans','bold'],
+    ['Serif-Bold.ttf',serifBold,'BrandSerif','bold'],
+  ]) {
+    doc.addFileToVFS(file!,src!.split(',')[1]!)
+    doc.addFont(file!,family!,style!)
+  }
+  doc.setFont('BrandSans','normal')
 }
 export function contrastOn(hex: string) {
   const rgb = hex.slice(1).match(/../g)?.map(s => parseInt(s, 16) / 255) ?? [0, 0, 0]
@@ -57,15 +69,7 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
   const totals = validateProforma(draft)
   if (!entity.name.trim()) throw new Error('Le nom de l’entité est obligatoire.')
   const doc = new jsPDF()
-  for (const [file, src, family, style] of [
-    ['Sans-Regular.ttf',sansRegular,'BrandSans','normal'],
-    ['Sans-Bold.ttf',sansBold,'BrandSans','bold'],
-    ['Serif-Bold.ttf',serifBold,'BrandSerif','bold'],
-  ]) {
-    doc.addFileToVFS(file!,src!.split(',')[1]!)
-    doc.addFont(file!,family!,style!)
-  }
-  doc.setFont('BrandSans','normal')
+  registerDocumentFonts(doc)
   const accent = /^#[a-f0-9]{6}$/i.test(entity.accent_color) ? entity.accent_color : '#173f65'
   const ink = '#172b42'
   const onAccent = contrastOn(accent)
@@ -85,17 +89,13 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
   const nameWidth = sideLogo ? 71 : 105
   const name = hideName ? [] : split(entity.name, nameWidth, 15, true)
   const header = split([brand?.subtitle, entity.header_text].filter(Boolean).join('\n'), sideLogo ? 72 : 105, 9)
-  const footer = split(entity.footer_text, 180, 8)
-  const groups = (brand?.footer ?? []).filter(g => g.lines.some(l => l.text.trim())).slice(0,3)
-  const groupWidth = 180 / Math.max(1,groups.length + (brand?.partnerLogo ? 1 : 0))
-  const groupRows = groups.map(g => g.lines.filter(l => l.text.trim()).map(l => ({...l, wrapped:split(l.text,groupWidth-7,7)})))
-  const groupHeight = Math.max(0,...groupRows.map(rows => rows.reduce((n,r)=>n+Math.max(1,r.wrapped.length)*3.5+1,0)))
-  const structuredHeight = groups.length || brand?.partnerLogo ? Math.max(groupHeight+9,brand?.partnerLogo ? 29 : 0) : 0
+  const footerPlan=preparePdfFooter(doc,entity,brand)
+  const structuredHeight=footerPlan.structuredHeight
   const title = split(draft.title, 176, 15, true)
   const customer = split(draft.customer, 105, 10)
   const reference = split(draft.reference || 'Non renseignée', 59, 9)
   const bc=invoice&&draft.purchaseOrder?.trim()?split('BC : '+draft.purchaseOrder.trim(),59,9,true):[]
-  if (name.length > 3 || header.length > 7 || footer.length > 6) throw new Error('Identité trop longue pour cette mise en page : réduisez le nom, l’en-tête ou le pied de page.')
+  if (name.length > 3 || header.length > 7 || footerPlan.lines.length > 6) throw new Error('Identité trop longue pour cette mise en page : réduisez le nom, l’en-tête ou le pied de page.')
   let logo: { width: number; height: number; fileType: string } | null = null
   if (entity.logo_data) logo = doc.getImageProperties(entity.logo_data)
   const identityY = sideLogo ? 16 : 14 + (logo ? 25 : 0)
@@ -105,7 +105,7 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
   const infoY = titleY + title.length * 6 + (compact ? 0 : 2)
   const infoH = Math.max(compact ? 22 : 24, 12 + customer.length * 4.5, 18 + reference.length * 4 + (bc.length?2+bc.length*4:0))
   const top = infoY + infoH + (compact ? 5 : 10)
-  const bottom = 19 + footer.length * 4 + structuredHeight
+  const bottom = footerPlan.bottom
   if (structuredHeight > 55 || top + bottom > 240) throw new Error('Les informations occupent trop de place. Raccourcissez le titre ou les coordonnées.')
   const paintedPages = new Set<number>()
   const paintHeader = () => {
@@ -243,6 +243,40 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
   if (finalBlockHeight > doc.internal.pageSize.getHeight() - top - bottom - 0.1) return null
   __drawTable(doc, table)
   }
+  for (let i = 1; i <= doc.getNumberOfPages(); i++) {
+    doc.setPage(i)
+    paintPdfFooter(doc,entity,brand,footerPlan,297-bottom+3)
+    doc.setFont('BrandSans','normal'); doc.setFontSize(8); doc.setTextColor('#52657a')
+    doc.text(i + ' / ' + doc.getNumberOfPages(), 195, 290, { align: 'right' })
+    doc.setFillColor(accent)
+    if (brand?.code !== 'SIME') doc.rect(0, 294, 210, 3, 'F')
+  }
+  return doc
+}
+
+export function createCashSheetPdf(entity:EntityDraft,sheet:CashSheet,brand?:DocumentBrand){
+ const d=cashSheetDocument(sheet)
+ const standard=renderProformaPdf(entity,d,false,brand,false,undefined,undefined,sheet)
+ if(standard?.getNumberOfPages()===1)return standard
+ const compact=renderProformaPdf(entity,d,false,brand,true,undefined,undefined,sheet)
+ if(!standard&&!compact)throw new Error('La fiche ne tient pas dans cette mise en page.')
+ return !standard?compact!:compact&&compact.getNumberOfPages()<standard.getNumberOfPages()?compact:standard
+}
+
+export function preparePdfFooter(doc:jsPDF,entity:EntityDraft,brand?:DocumentBrand){
+ const measure=(text:string,size:number,bold=false)=>{
+  doc.setFont('BrandSans',bold?'bold':'normal');doc.setFontSize(size)
+  return doc.getTextWidth(clean(text))
+ }
+ const layout=layoutFooter(footerColumns(entity.code,brand),measure)
+ const lines=footerTextLines(entity.footer_text).map(text=>({text,size:fitFooterText(text,measure,180)}))
+ return {layout,lines,structuredHeight:layout.height,bottom:19+layout.height+lines.length*4}
+}
+export function paintPdfFooter(doc:jsPDF,entity:EntityDraft,brand:DocumentBrand|undefined,plan:ReturnType<typeof preparePdfFooter>,y:number){
+ const accent=/^#[a-f0-9]{6}$/i.test(entity.accent_color)?entity.accent_color:'#173f65'
+ const write=(text:string,x:number,yy:number,size:number,color:string,bold=false,align:'left'|'center'='left')=>{
+  doc.setFont('BrandSans',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(color);doc.text(clean(text),x,yy,{align})
+ }
   function drawContactIcon(icon: ContactIcon, x: number, y: number) {
     // Pictogrammes vectoriels compacts (2,1 mm), indépendants du texte.
     const scale = .55
@@ -278,47 +312,35 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
     else if(icon==='id'){rect(0,.35,3.8,2.8);line(.6,1.35,3.1,1.35);line(.6,2.35,2.6,2.35)}
     else {doc.roundedRect(X(0),Y(.3),1.9*scale,1.6*scale,.5*scale,.5*scale);doc.roundedRect(X(1.8),Y(1.2),1.9*scale,1.6*scale,.5*scale,.5*scale);line(1.4,1.4,2.5,1.7)}
   }
-  for (let i = 1; i <= doc.getNumberOfPages(); i++) {
-    doc.setPage(i)
-    const y = 297 - bottom + 3
-    doc.setDrawColor('#dbe4eb')
-    doc.line(15, y, 195, y)
-    if (structuredHeight) {
-      doc.setFillColor(brand?.light ?? '#f0f5f8');doc.roundedRect(15,y+2,180,structuredHeight,1.5,1.5,'F')
-      groups.forEach((group,j)=>{
-        const x=15+j*groupWidth+3
-        if(j) {doc.setDrawColor('#cbd5dc');doc.line(x-3,y+5,x-3,y+structuredHeight)}
-        write(group.title,x,y+7,7,accent,true)
-        let rowY=y+11
-        for(const item of groupRows[j]??[]) {
-          drawContactIcon(resolveContactIcon(item),x,rowY-1.8)
-          write(item.wrapped,x+3,rowY,7,'#334155')
-          rowY+=Math.max(1,item.wrapped.length)*3.5+1
-        }
-      })
-      if (brand?.partnerLogo) {
-        const x=15+groups.length*groupWidth+3
-        const image=doc.getImageProperties(brand.partnerLogo)
-        const ratio=Math.min((groupWidth-6)/image.width,10/image.height)
-        write('PARTENAIRE',x,y+7,7,accent,true)
-        doc.addImage(brand.partnerLogo,image.fileType,x,y+9,image.width*ratio,image.height*ratio)
-        if(brand.partnerCaption) write(split(brand.partnerCaption,groupWidth-6,7),x,y+22,7,'#52657a')
-      }
-    }
-    if (footer.length) write(footer, 15, y + 5 + structuredHeight, 8, '#52657a')
-    doc.setFont('BrandSans','normal'); doc.setFontSize(8); doc.setTextColor('#52657a')
-    doc.text(i + ' / ' + doc.getNumberOfPages(), 195, 290, { align: 'right' })
-    doc.setFillColor(accent)
-    if (brand?.code !== 'SIME') doc.rect(0, 294, 210, 3, 'F')
-  }
-  return doc
-}
 
-export function createCashSheetPdf(entity:EntityDraft,sheet:CashSheet,brand?:DocumentBrand){
- const d=cashSheetDocument(sheet)
- const standard=renderProformaPdf(entity,d,false,brand,false,undefined,undefined,sheet)
- if(standard?.getNumberOfPages()===1)return standard
- const compact=renderProformaPdf(entity,d,false,brand,true,undefined,undefined,sheet)
- if(!standard&&!compact)throw new Error('La fiche ne tient pas dans cette mise en page.')
- return !standard?compact!:compact&&compact.getNumberOfPages()<standard.getNumberOfPages()?compact:standard
+ doc.setDrawColor('#dbe4eb');doc.line(15,y,195,y)
+ const {layout,lines,structuredHeight}=plan
+ if(structuredHeight){
+  doc.setFillColor(brand?.light??'#f0f5f8');doc.roundedRect(15,y+2,180,structuredHeight,1.5,1.5,'F')
+  let bandY=y+2
+  for(const band of layout.bands){
+   let x=15
+   for(const {column,width} of band.columns){
+    if(x>15.01){doc.setDrawColor('#cbd5dc');doc.line(x,bandY+2,x,bandY+band.height-2)}
+    const size=layout.size,mid=x+width/2
+    if(column.partner){
+     write(column.title,mid,bandY+5,size,accent,true,'center')
+     const image=doc.getImageProperties(column.partner)
+     const ratio=Math.min((width-6)/image.width,9/image.height)
+     doc.addImage(column.partner,image.fileType,mid-image.width*ratio/2,bandY+7,image.width*ratio,image.height*ratio)
+     column.caption.forEach((t,i)=>write(t,mid,bandY+19+i*layout.step,size,'#52657a',false,'center'))
+    }else {
+     write(column.title,x+3,bandY+5,size,accent,true)
+     column.lines.forEach((item,i)=>{
+      const rowY=bandY+9+i*layout.step
+      drawContactIcon(resolveContactIcon(item),x+3,rowY-1.8)
+      write(item.text,x+6,rowY,size,'#334155')
+     })
+    }
+    x+=width
+   }
+   bandY+=band.height
+  }
+ }
+ lines.forEach((line,i)=>write(line.text,15,y+5+structuredHeight+i*4,line.size,'#52657a'))
 }
