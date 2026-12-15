@@ -17,11 +17,16 @@ describe('Bordereaux de livraison',()=>{
  })
  it.each(['SIME','SUTRA','JEFFERSON','DOLCE_VITA'])('exporte sans prix et avec signatures (%s)',code=>{
    const brand=defaultBrand(code),e={...entity,code,name:code,accent_color:brand.accent}
-   expect(createDeliveryPdf(e,draft(),false,brand,'Émis').getNumberOfPages()).toBe(1)
-   const files=unzipSync(createDeliveryWord(e,draft(),false,brand,'Émis'))
+   // Reproduit le cas CI : une référence hexadécimale peut contenir FCFA sans être un prix.
+   const d={...draft(),reference:'BL-SIME-20261215-E07BFCFA836E'}
+   expect(createDeliveryPdf(e,d,false,brand,'Émis').getNumberOfPages()).toBe(1)
+   const files=unzipSync(createDeliveryWord(e,d,false,brand,'Émis'))
    const doc=strFromU8(files['word/document.xml']!)
    expect(doc).toContain('Balai');expect(doc).toContain('Remis par');expect(doc).toContain('Reçu par');expect(doc).toContain('PF-123')
-   expect(doc).not.toContain('FCFA');expect(doc).not.toContain('Prix unitaire');expect(doc).not.toContain('NET À PAYER')
+   expect(doc).toContain(d.reference)
+   // Seule la référence exacte est ignorée ; tout montant ou libellé tarifaire reste interdit.
+   expect(doc.replace(d.reference,'')).not.toContain('FCFA')
+   expect(doc).not.toContain('Prix unitaire');expect(doc).not.toContain('NET À PAYER')
    expect(strFromU8(files['word/header1.xml']!)).toContain('BORDEREAU ÉMIS')
  })
  it('conserve une dernière ligne avec les signatures sur un document multipage',()=>{
