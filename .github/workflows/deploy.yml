@@ -16,15 +16,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     if: github.ref == 'refs/heads/main'
-    name: Compiler et publier
+    name: Tester et compiler
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      deployment: false
+
+    outputs:
+      artifact_name: ${{ steps.artifact_name.outputs.name }}
 
     steps:
       - name: Recuperer le code
@@ -61,11 +64,36 @@ jobs:
       - name: Configurer GitHub Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
 
+      # Une nouvelle tentative de build ne doit pas creer un artefact ambigu.
+      - name: Nommer l artefact
+        id: artifact_name
+        run: echo "name=github-pages-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+
       - name: Preparer les fichiers du site
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: ./dist
+          name: ${{ steps.artifact_name.outputs.name }}
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    name: Publier sur GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      # L'index interne des artefacts peut etre en retard sur l'upload.
+      # Voir actions/deploy-pages#451. Un simple controle REST ne suffit pas.
+      - name: Attendre la propagation de l artefact
+        run: sleep 90
 
       - name: Publier sur GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact_name }}
