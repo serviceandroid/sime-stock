@@ -1,7 +1,7 @@
 import serifRegular from '../assets/fonts/DejaVuSerif.ttf?inline'
 import {jsPDF} from 'jspdf'
 import type {EntityDraft} from './adminEntities'
-import type {DocumentBrand} from './documentBrand'
+import {showDocumentName, documentSubtitle,type DocumentBrand} from './documentBrand'
 import {letterDate,validateLetter,type LetterDraft} from './letter'
 import {registerDocumentFonts,preparePdfFooter,paintPdfFooter} from './exportProforma'
 
@@ -18,8 +18,8 @@ export function createLetterPdf(entity:EntityDraft,draft:LetterDraft,brand?:Docu
   doc.setFont('BrandSans',bold?'bold':'normal');doc.setFontSize(size)
   return value.trim()?doc.splitTextToSize(value.trim(),width) as string[]:[]
  }
- const identityName=entity.code==='SIME'&&entity.logo_data&&entity.name==='SIME'?[]:measure(entity.name,115,14,true)
- const header=measure([brand?.subtitle,entity.header_text].filter(Boolean).join('\n'),115,9)
+ const identityName=showDocumentName(entity,brand)?measure(entity.name,115,14,true):[]
+ const header=measure([documentSubtitle(entity.code,brand),entity.header_text].filter(Boolean).join('\n'),115,9)
  const logo=entity.logo_data?doc.getImageProperties(entity.logo_data):undefined
  const nameY=logo?36:15
  const headerY=nameY+identityName.length*5.5+2

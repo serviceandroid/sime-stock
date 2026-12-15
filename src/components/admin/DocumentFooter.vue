@@ -2,13 +2,13 @@
 import {computed} from 'vue'
 import type {EntityDraft} from '../../lib/adminEntities'
 import {iconPaths,resolveContactIcon,type DocumentBrand} from '../../lib/documentBrand'
-import {footerColumns,footerTextLines} from '../../lib/documentFooter'
+import {footerColumns,footerTextLines,footerSeparatorColor} from '../../lib/documentFooter'
 const props=defineProps<{entity:EntityDraft;brand?:DocumentBrand}>()
 const columns=computed(()=>footerColumns(props.entity.code,props.brand))
 const lines=computed(()=>footerTextLines(props.entity.footer_text))
 </script>
 <template>
- <div class="document-footer" :style="{'--footer-accent':entity.accent_color,'--footer-bg':brand?.light??'#f0f5f8'}">
+ <div class="document-footer" :style="{'--footer-accent':entity.accent_color,'--footer-separator':footerSeparatorColor,'--footer-bg':brand?.light??'#f0f5f8'}">
   <div v-if="columns.length" class="footer-scroll" tabindex="0" aria-label="Coordonnées du document">
    <div class="foot-groups">
     <section v-for="(column,i) in columns" :key="i" :class="{partner:column.partner}">
@@ -25,7 +25,7 @@ const lines=computed(()=>footerTextLines(props.entity.footer_text))
 .document-footer{container-type:inline-size;border-top:1px solid #dce4ec;padding-top:9px;min-width:0;color:#334155;margin-top:auto}
 .footer-scroll{overflow-x:auto;max-width:100%;border-radius:4px;background:var(--footer-bg)}
 .foot-groups{display:flex;min-width:100%;width:max-content;box-sizing:border-box;padding:8px 0;align-items:stretch;font-size:clamp(6px,1.28cqw,9px);line-height:1.45}
-.foot-groups section{flex:1 0 auto;padding:0 .65em;border-right:1px solid #cbd5dc;min-width:max-content}
+.foot-groups section{flex:1 0 auto;padding:0 .65em;border-right:1.5px solid var(--footer-separator);min-width:max-content}
 .foot-groups section:last-child{border:0}
 .foot-groups section.partner{flex:0 0 auto;min-width:0;text-align:center}
 .foot-groups h5{font-size:1em;color:var(--footer-accent);margin:0 0 .3em;white-space:nowrap}

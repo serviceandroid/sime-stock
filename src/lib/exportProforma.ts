@@ -4,12 +4,12 @@ import sansBold from '../assets/fonts/DejaVuSans-Bold.ttf?inline'
 import serifBold from '../assets/fonts/DejaVuSerif-Bold.ttf?inline'
 import { jsPDF } from 'jspdf'
 import { __createTable, __drawTable, type UserOptions } from 'jspdf-autotable'
-import { resolveContactIcon, type DocumentBrand, type ContactIcon } from './documentBrand'
+import { resolveContactIcon, showDocumentName, documentSubtitle, type DocumentBrand, type ContactIcon } from './documentBrand'
 import type { EntityDraft } from './adminEntities'
 import {deliveryAsDocument,deliveryStatusLabel,validateDelivery,type DeliveryDraft,type DeliveryStatus} from './delivery'
 import {validateReceipt, type ReceiptDraft} from './receipt'
 import {validateInvoice,invoiceExportStatus,type InvoiceStatus} from './invoice'
-import {footerColumns,layoutFooter,footerTextLines,fitFooterText} from './documentFooter'
+import {footerColumns,layoutFooter,footerTextLines,fitFooterText,footerSeparatorColor} from './documentFooter'
 import { money, validateProforma, hasArticleImages, type ProformaDraft } from './proforma'
 
 function clean(text: string) {
@@ -84,11 +84,12 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
     doc.setTextColor(color)
     doc.text(value, x, y, { lineHeightFactor: 1.2 })
   }
-  const sideLogo = !!entity.logo_data && (brand?.code === 'SUTRA' || brand?.code === 'JEFFERSON')
-  const hideName = !!entity.logo_data && brand?.code === 'SIME' && entity.name === 'SIME'
+  const sideLogo = !!entity.logo_data && brand?.code === 'JEFFERSON'
+  const sutraLogo = !!entity.logo_data && entity.code === 'SUTRA'
+  const hideName = !showDocumentName(entity,brand)
   const nameWidth = sideLogo ? 71 : 105
   const name = hideName ? [] : split(entity.name, nameWidth, 15, true)
-  const header = split([brand?.subtitle, entity.header_text].filter(Boolean).join('\n'), sideLogo ? 72 : 105, 9)
+  const header = split([documentSubtitle(entity.code,brand), entity.header_text].filter(Boolean).join('\n'), sideLogo ? 72 : 105, 9)
   const footerPlan=preparePdfFooter(doc,entity,brand)
   const structuredHeight=footerPlan.structuredHeight
   const title = split(draft.title, 176, 15, true)
@@ -98,8 +99,9 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
   if (name.length > 3 || header.length > 7 || footerPlan.lines.length > 6) throw new Error('Identité trop longue pour cette mise en page : réduisez le nom, l’en-tête ou le pied de page.')
   let logo: { width: number; height: number; fileType: string } | null = null
   if (entity.logo_data) logo = doc.getImageProperties(entity.logo_data)
-  const identityY = sideLogo ? 16 : 14 + (logo ? 25 : 0)
-  const headerY = hideName ? 36 : identityY + name.length * 6 + 1
+  const logoRatio = logo ? Math.min((sideLogo || sutraLogo ? 30 : 65) / logo.width, (sideLogo ? 32 : sutraLogo ? 30 : 22) / logo.height) : 0
+  const identityY = sutraLogo && logo ? 9 + logo.height * logoRatio + 5 : sideLogo ? 16 : 14 + (logo ? 25 : 0)
+  const headerY = hideName ? (sutraLogo ? identityY : 36) : identityY + name.length * 6 + 1
   const separatorY = Math.max(brand?.activities.length ? 58 : sideLogo ? 46 : 43, headerY + header.length * 4 + 3)
   const titleY = separatorY + (compact ? 8 : 11)
   const infoY = titleY + title.length * 6 + (compact ? 0 : 2)
@@ -116,8 +118,7 @@ function renderProformaPdf(entity: EntityDraft, draft: ProformaDraft, demo: bool
     if (brand?.code === 'SIME') { doc.setFillColor('#1779B4'); doc.rect(0,0,8,100,'F'); doc.setFillColor(accent); doc.rect(0,100,8,197,'F') }
     else doc.rect(0, 0, 210, 4, 'F')
     if (logo && entity.logo_data) {
-      const ratio = Math.min((sideLogo ? 30 : 65) / logo.width, (sideLogo ? 32 : 22) / logo.height)
-      doc.addImage(entity.logo_data, logo.fileType, 15, 9, logo.width * ratio, logo.height * ratio)
+      doc.addImage(entity.logo_data, logo.fileType, 15, 9, logo.width * logoRatio, logo.height * logoRatio)
     }
     const labelX = sideLogo ? 49 : 15
     if(name.length) {
@@ -321,7 +322,7 @@ export function paintPdfFooter(doc:jsPDF,entity:EntityDraft,brand:DocumentBrand|
   for(const band of layout.bands){
    let x=15
    for(const {column,width} of band.columns){
-    if(x>15.01){doc.setDrawColor('#cbd5dc');doc.line(x,bandY+2,x,bandY+band.height-2)}
+    if(x>15.01){doc.setDrawColor(footerSeparatorColor);doc.setLineWidth(.35);doc.setLineDashPattern([],0);doc.line(x,bandY+2,x,bandY+band.height-2)}
     const size=layout.size,mid=x+width/2
     if(column.partner){
      write(column.title,mid,bandY+5,size,accent,true,'center')

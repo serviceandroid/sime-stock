@@ -2,7 +2,7 @@
 import DocumentFooter from './DocumentFooter.vue'
 import {computed,onMounted,ref,watch} from 'vue'
 import {listEntities,readLogo,validateEntity,type AdminEntity,type EntityDraft} from '../../lib/adminEntities'
-import {defaultBrand,iconLabels,type DocumentBrand} from '../../lib/documentBrand'
+import {defaultBrand,iconLabels,canToggleDocumentName,showDocumentName, documentSubtitle,type DocumentBrand} from '../../lib/documentBrand'
 import {newReceipt,receiptReference,validateReceipt,paymentMethods,amountInWords} from '../../lib/receipt'
 import {money} from '../../lib/proforma'
 import {issueReceipt,listReceipts,readReceipt,cancelReceipt,type ReceiptItem,type SavedReceipt} from '../../lib/receiptRemote'
@@ -120,7 +120,7 @@ async function download(format:'pdf'|'word'){
       <fieldset v-if="customize&&!saved&&personal&&personalBrand" :disabled="busy" class="fields">
         <label>Nom affiché<input v-model="personal.name" maxlength="160"/></label><label>Couleur<input v-model="personal.accent_color" type="color"/></label>
         <label class="full">Logo<input type="file" accept="image/png,image/jpeg" @change="uploadLogo"/></label><button v-if="personal.logo_data" type="button" @click="personal.logo_data=null">Retirer le logo</button>
-        <label class="full">Sous-titre<input v-model="personalBrand.subtitle" maxlength="200"/></label><label class="full">En-tête<textarea v-model="personal.header_text" maxlength="3000"/></label>
+        <label v-if="canToggleDocumentName(personal)" class="full name-option"><input type="checkbox" :checked="showDocumentName(personal,personalBrand)" @change="personalBrand.showName=($event.target as HTMLInputElement).checked"/> Afficher aussi le nom de l’entité dans l’en-tête</label><label class="full">Sous-titre<input v-model="personalBrand.subtitle" maxlength="200"/></label><label class="full">En-tête<textarea v-model="personal.header_text" maxlength="3000"/></label>
         <div v-for="(group,i) in personalBrand.footer" :key="i" class="full"><label>Titre de rubrique<input v-model="group.title" maxlength="35"/></label><label v-for="(line,j) in group.lines" :key="j">{{iconLabels[line.icon]}}<input v-model="line.text" maxlength="180"/></label></div>
         <label class="full">Pied de page<textarea v-model="personal.footer_text" maxlength="3000"/></label>
       </fieldset>
@@ -130,7 +130,7 @@ async function download(format:'pdf'|'word'){
     </div>
     <aside class="panel"><h2>Aperçu du reçu</h2>
       <article class="paper" :style="{'--accent':identity.accent_color}">
-        <header class="paper-head"><div><img v-if="identity.logo_data" :src="identity.logo_data" alt="Logo"/><h3>{{identity.name}}</h3><p>{{brand?.subtitle}}</p><p>{{identity.header_text}}</p></div><div class="badge">REÇU<small>{{saved?.status==='Annulé'?'ANNULÉ':saved?'PAIEMENT REÇU':'BROUILLON'}}</small></div></header>
+        <header class="paper-head"><div><img v-if="identity.logo_data" :src="identity.logo_data" alt="Logo"/><h3 v-if="showDocumentName(identity,brand)">{{identity.name}}</h3><p>{{documentSubtitle(identity.code,brand)}}</p><p>{{identity.header_text}}</p></div><div class="badge">REÇU<small>{{saved?.status==='Annulé'?'ANNULÉ':saved?'PAIEMENT REÇU':'BROUILLON'}}</small></div></header>
         <div class="info"><strong>Reçu de : {{draft.customer||'—'}}</strong><p>Date : {{draft.date}} · {{draft.reference}}</p></div>
         <p><strong>Motif :</strong> {{draft.reason||'—'}}</p><p><strong>Mode :</strong> {{draft.method}}</p><p v-if="draft.paymentReference">Réf. paiement : {{draft.paymentReference}}</p>
         <div class="amount"><span>MONTANT REÇU</span><strong>{{money(draft.amount||0)}}</strong></div><p>{{words}}</p><p>Reçu par : {{draft.receivedBy||'—'}}</p><p>{{draft.notes}}</p><p class="signature">Signature et cachet du réceptionnaire</p>
@@ -144,4 +144,6 @@ async function download(format:'pdf'|'word'){
 </template>
 <style scoped>
 .receipts{display:grid;gap:18px;color:#172b42}.kicker{letter-spacing:.12em;font-size:12px;font-weight:700}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}.panel{background:#fff;border:1px solid #dce4eb;border-radius:12px;padding:18px;min-width:0}.fields{border:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}.full{grid-column:1/-1}label{display:grid;gap:5px;font-size:13px;font-weight:600}input,select,textarea{width:100%;min-width:0;padding:10px;border:1px solid #bccada;border-radius:7px;font:inherit}button{background:#173f65;color:white;border:0;border-radius:8px;padding:10px 14px;cursor:pointer}button:not(:disabled):hover,button:not(:disabled):focus-visible{background:#0e2943;color:#fff}button:disabled{opacity:.55;cursor:default}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.actions input{flex:1}.record{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #dce4eb;padding:10px 0;align-items:center}.record p{margin:5px 0}.error,.ok{padding:12px;border-radius:8px;background:#fcecea;color:#982d24}.ok{background:#e6f5eb;color:#14613a}.paper{border-top:5px solid var(--accent);padding:19px;border-inline:1px solid #dce4eb;border-bottom:1px solid #dce4eb;font-size:13px;margin:12px 0}.paper-head{display:flex;justify-content:space-between;gap:12px;align-items:start}.paper-head img{width:auto;max-width:180px;max-height:65px}.paper p{white-space:pre-wrap;overflow-wrap:anywhere}.badge{background:#f0f5f8;color:var(--accent);font-size:20px;font-weight:700;padding:10px;border-radius:5px;min-width:100px}.badge small{display:block;font-size:10px}.info{background:#eef3f7;padding:12px;margin:14px 0;overflow-wrap:anywhere}.amount{background:#eef3f7;border-left:4px solid var(--accent);padding:12px;display:flex;justify-content:space-between;gap:6px;color:#172b42}.amount strong{font-size:17px}.signature{text-align:right;min-height:54px;margin-top:22px}.paper footer{display:flex;flex-wrap:wrap;gap:9px;border-top:1px solid #dce4eb;padding-top:9px;font-size:9px}.paper footer>div{flex:1;min-width:100px}.paper footer p{margin:3px 0}.paper footer svg{width:10px;height:10px;vertical-align:middle;color:var(--accent)}.paper footer img{max-width:85px;max-height:35px}.cancel{display:grid;gap:8px;margin-top:18px}@media(max-width:1050px){.layout{grid-template-columns:1fr}}@media(max-width:550px){.fields{grid-template-columns:1fr}}
+
+.name-option{display:flex;align-items:center;gap:8px}.name-option input{width:auto}.paper-head img{display:block;margin-bottom:5px}
 </style>

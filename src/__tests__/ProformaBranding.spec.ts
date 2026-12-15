@@ -9,7 +9,8 @@ describe('Personnalisation du brouillon', () => {
     const logo = 'data:image/png;base64,AAAA'
     const sime = defaultBrand('SIME')
     sime.footer[0]!.lines[0]!.text = '+228 00 00 00 00'
-    vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({SIME:sime})})))
+    const sutra={...defaultBrand('SUTRA'),logo}
+    vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({SIME:sime,SUTRA:sutra})})))
     const wrapper = mount(ProformaView, { props: { simeLogo: logo } })
     try {
       await flushPromises()
@@ -29,6 +30,18 @@ describe('Personnalisation du brouillon', () => {
       expect(wrapper.get('.paper-head').text()).toContain('Adresse personnalisée')
       await wrapper.get('.logo-tools button').trigger('click')
       expect(wrapper.find('.paper-head img').exists()).toBe(false)
+      await wrapper.get('select').setValue('SUTRA')
+      const head=wrapper.get('.paper-head')
+      expect(head.find('img').exists()).toBe(true)
+      expect(head.find('h2').exists()).toBe(false)
+      expect(head.get('p').text()).toBe('Fourniture de produits, matériels et\néquipements de nettoyage et d’hygiène')
+      expect(head.get('p').classes()).toContain('multiline')
+      const toggle=wrapper.findAll('label').find(l=>l.text().includes('Afficher aussi le nom de l’entité'))!.get('input')
+      expect((toggle.element as HTMLInputElement).checked).toBe(false)
+      await toggle.setValue(true)
+      expect(head.get('h2').text()).toBe('LE SUTRA')
+      await toggle.setValue(false)
+      expect(head.find('h2').exists()).toBe(false)
     } finally { wrapper.unmount(); vi.unstubAllEnvs(); vi.unstubAllGlobals() }
   })
 })

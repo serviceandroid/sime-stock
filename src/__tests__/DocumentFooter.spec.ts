@@ -1,9 +1,9 @@
-import {describe,expect,it} from 'vitest'
+import {describe,expect,it,vi} from 'vitest'
 import {jsPDF} from 'jspdf'
 import {unzipSync,strFromU8} from 'fflate'
 import {defaultBrand,type DocumentBrand} from '../lib/documentBrand'
-import {footerGroups,footerColumns,layoutFooter,sogemefAccount} from '../lib/documentFooter'
-import {preparePdfFooter,registerDocumentFonts,createInvoicePdf} from '../lib/exportProforma'
+import {footerGroups,footerColumns,layoutFooter,sogemefAccount,footerSeparatorColor} from '../lib/documentFooter'
+import {preparePdfFooter,registerDocumentFonts,createInvoicePdf,paintPdfFooter} from '../lib/exportProforma'
 import {createInvoiceWord} from '../lib/exportProformaWord'
 import {newProforma} from '../lib/proforma'
 const logo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAYCAIAAABBUIs9AAAAG0lEQVR4nGN0nLiLgRBgIqhiVNGoolFFJCgCALESAbz3SQzHAAAAAElFTkSuQmCC'
@@ -36,6 +36,11 @@ describe('Pieds de page proportionnels et SOGEMEF',()=>{
   doc.setFont('BrandSans','normal');doc.setFontSize(plan.layout.size)
   for(const {column,width} of band.columns)for(const line of column.lines)expect(doc.getTextWidth(line.text)+6).toBeLessThanOrEqual(width)
   expect(band.columns[1]!.column.lines.map(l=>l.text)).toContain(sogemefAccount)
+  const color=vi.spyOn(doc,'setDrawColor'),weight=vi.spyOn(doc,'setLineWidth'),dash=vi.spyOn(doc,'setLineDashPattern')
+  paintPdfFooter(doc,entity,b,plan,250)
+  expect(color).toHaveBeenCalledWith(footerSeparatorColor)
+  expect(weight).toHaveBeenCalledWith(.35)
+  expect(dash).toHaveBeenCalledWith([],0)
   expect(createInvoicePdf(entity,draft,'Émise',false,b).getNumberOfPages()).toBe(1)
  })
  it('refuse les lignes impossibles au lieu de masquer des caractères',()=>{
@@ -47,6 +52,7 @@ describe('Pieds de page proportionnels et SOGEMEF',()=>{
   expect(xml).toContain(sogemefAccount)
   expect(xml).toContain('Banque Atlantique : TG138 01003 0412813D0007 89')
   expect(xml).toContain('<w:noWrap/>')
+  expect(xml).toContain('<w:right w:val="single" w:sz="8" w:color="728596"/>')
   expect(new DOMParser().parseFromString(xml,'application/xml').querySelector('parsererror')).toBeNull()
   expect(footerColumns('OTHER')).toEqual([])
  })

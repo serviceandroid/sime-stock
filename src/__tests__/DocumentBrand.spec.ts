@@ -1,6 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { draftReference, newReferenceToken, defaultBrand, resolveContactIcon } from '../lib/documentBrand'
+import { draftReference, newReferenceToken, defaultBrand, resolveContactIcon, showDocumentName, canToggleDocumentName, documentSubtitle } from '../lib/documentBrand'
 describe('Identités et références',()=>{
+ it('masque le nom redondant des logos SIME et LE SUTRA, mais garde le choix explicite',()=>{
+  const logo='data:image/png;base64,AAAA'
+  for(const [code,name] of [['SIME','SIME'],['SUTRA','LE SUTRA'],['SUTRA','SUTRA']]){
+   const e={code:code!,name:name!,logo_data:logo},b=defaultBrand(e.code)
+   expect(canToggleDocumentName(e)).toBe(true)
+   expect(showDocumentName(e,b)).toBe(false)
+   expect(showDocumentName(e,{...b,showName:true})).toBe(true)
+   expect(showDocumentName({...e,logo_data:null},{...b,showName:false})).toBe(true)
+   expect(showDocumentName({...e,name:'Nom personnalisé'},b)).toBe(true)
+  }
+  expect(showDocumentName({code:'JEFFERSON',name:'LES RÉSIDENCES JEFFERSON',logo_data:logo},defaultBrand('JEFFERSON'))).toBe(true)
+ })
+ it('équilibre le sous-titre standard de LE SUTRA sans changer les données ni les textes personnalisés',()=>{
+  const b=defaultBrand('SUTRA')
+  const original=b.subtitle
+  const expected='Fourniture de produits, matériels et\néquipements de nettoyage et d’hygiène'
+  expect(documentSubtitle('SUTRA',b)).toBe(expected)
+  expect(documentSubtitle('SUTRA',{...b,subtitle:original.replace('’',"'")})).toBe(expected.replace('’',"'"))
+  expect(documentSubtitle('SUTRA',{...b,subtitle:expected})).toBe(expected)
+  expect(documentSubtitle('SUTRA',{...b,subtitle:'Description personnalisée'})).toBe('Description personnalisée')
+  expect(documentSubtitle('SIME',b)).toBe(original)
+  expect(b.subtitle).toBe(original)
+ })
  it('génère le préfixe correspondant à chaque entité',()=>{
   for(const [code,prefix] of [['SIME','SIME'],['SUTRA','SUTRA'],['JEFFERSON','RJ'],['DOLCE_VITA','DV']]) {
    expect(draftReference(code!,'2026-12-09','123456789ABC')).toBe('PF-'+prefix+'-20261209-123456789ABC')

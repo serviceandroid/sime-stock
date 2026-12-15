@@ -1,7 +1,25 @@
 export type ContactIcon = 'phone' | 'mail' | 'web' | 'social' | 'facebook' | 'twitter' | 'instagram' | 'pin' | 'bank' | 'id'
 export interface ContactLine { icon: ContactIcon; text: string }
 export interface FooterGroup { title: string; lines: ContactLine[] }
-export interface DocumentBrand { code: string; accent: string; light: string; subtitle: string; activities: string[]; logo: string | null; partnerLogo: string | null; partnerCaption?: string; footer: FooterGroup[] }
+export interface DocumentBrand { code: string; accent: string; light: string; subtitle: string; activities: string[]; logo: string | null; partnerLogo: string | null; partnerCaption?: string; showName?: boolean; footer: FooterGroup[] }
+type HeaderIdentity = {code:string;name:string;logo_data:string|null}
+/** Ces deux logos portent déjà le nom. L'entité reste nommée et identifiable en base. */
+export function canToggleDocumentName(entity:HeaderIdentity) {
+ return !!entity.logo_data && (entity.code==='SIME'||entity.code==='SUTRA')
+}
+export function showDocumentName(entity:HeaderIdentity,brand?:DocumentBrand) {
+ if(!canToggleDocumentName(entity))return true
+ if(typeof brand?.showName==='boolean')return brand.showName
+ const name=entity.name.trim().replace(/\s+/g,' ').toUpperCase()
+ return entity.code==='SIME'?name!=='SIME':name!=='LE SUTRA'&&name!=='SUTRA'
+}
+/** Retour de ligne de présentation, sans modifier le sous-titre enregistré. */
+export function documentSubtitle(code:string,brand?:DocumentBrand):string {
+ const subtitle=brand?.subtitle??''
+ if(code!=='SUTRA')return subtitle
+ const match=/^(Fourniture\s+de\s+produits,\s+matériels\s+et)\s+(équipements\s+de\s+nettoyage\s+et\s+d[’']hygiène)\s*$/i.exec(subtitle.trim())
+ return match ? match.slice(1).map(line=>line!.replace(/\s+/g,' ')).join('\n') : subtitle
+}
 export const prefixes: Record<string, string> = { SIME: 'SIME', SUTRA: 'SUTRA', JEFFERSON: 'RJ', DOLCE_VITA: 'DV' }
 export function draftReference(code: string, date: string, token: string) {
   if (!/^[A-Z0-9_-]{2,24}$/.test(code) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^[A-F0-9]{12}$/.test(token)) return ''

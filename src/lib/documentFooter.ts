@@ -1,5 +1,6 @@
 import {type ContactLine,type DocumentBrand,type FooterGroup} from './documentBrand'
 
+export const footerSeparatorColor = '#728596'
 export const sogemefAccount = 'SOGEMEF : T250 A 01201091100196510165'
 const entities = new Set(['SIME','SUTRA','JEFFERSON','DOLCE_VITA'])
 const normalized = (s:string) => s.replace(/\s+/g,'').toUpperCase()

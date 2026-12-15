@@ -2,7 +2,7 @@
 import DocumentFooter from './DocumentFooter.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { listEntities, emptyEntity, readLogo, saveEntityBrand, type EntityDraft } from '../../lib/adminEntities'
-import { defaultBrand, draftReference, newReferenceToken, iconLabels, type DocumentBrand } from '../../lib/documentBrand'
+import { defaultBrand, draftReference, newReferenceToken, iconLabels, canToggleDocumentName, showDocumentName, documentSubtitle, type DocumentBrand } from '../../lib/documentBrand'
 import { calculateProforma, money, newLine, newProforma, hasArticleImages, readArticleImage, type ProformaLine } from '../../lib/proforma'
 
 import { loadHistory, persistHistory, saveSnapshot, statuses, type SavedProforma, type BillingStatus, type DocumentKind } from '../../lib/proformaHistory'
@@ -320,6 +320,7 @@ async function exportPdf() {
           <div v-if="entity.logo_data" class="logo-tools full"><img :src="entity.logo_data" alt="Logo sélectionné" /><button type="button" class="light compact" :disabled="logoBusy" @click="removeLogo">Retirer le logo</button></div>
           <label class="full">En-tête personnalisé<textarea v-model="entity.header_text" rows="3" maxlength="3000" placeholder="Adresse, contacts, e-mail, mentions…" /></label>
           <template v-if="brand">
+            <label v-if="canToggleDocumentName(entity)" class="check full"><input type="checkbox" :checked="showDocumentName(entity,brand)" @change="brand.showName=($event.target as HTMLInputElement).checked" /> Afficher aussi le nom de l’entité dans l’en-tête</label>
             <label class="full">Sous-titre de l’entité<input v-model="brand.subtitle" maxlength="200" /></label>
             <div v-for="(group,g) in brand.footer" :key="g" class="full foot-edit">
               <label>Titre de la rubrique<input v-model="group.title" maxlength="35" /></label>
@@ -372,7 +373,7 @@ async function exportPdf() {
       <div class="preview-heading"><h2>Aperçu du document</h2><span>A4 · PDF / Word</span></div>
       <section class="paper" :class="{ 'sime-paper': entity.code === 'SIME' }" :style="{ '--accent': entity.accent_color, '--on-accent': accentInk }">
         <div class="paper-head">
-          <div><img v-if="entity.logo_data" :src="entity.logo_data" alt="Logo de l’entité" /><h2>{{ entity.name }}</h2><p v-if="brand">{{ brand.subtitle }}</p><p class="multiline">{{ entity.header_text }}</p></div>
+          <div><img v-if="entity.logo_data" :src="entity.logo_data" alt="Logo de l’entité" /><h2 v-if="showDocumentName(entity,brand)">{{ entity.name }}</h2><p v-if="brand" :class="{multiline:entity.code==='SUTRA'}">{{ documentSubtitle(entity.code,brand) }}</p><p class="multiline">{{ entity.header_text }}</p></div>
           <div><ul v-if="brand?.activities.length" class="activities"><li v-for="activity in brand.activities" :key="activity">{{ activity }} ·</li></ul><div class="document-type"><strong>{{ isInvoice?'FACTURE':'PRO FORMA' }}</strong><small v-if="demo || !isInvoice || invoiceExportStatus(status as InvoiceStatus)">{{ demo ? 'BROUILLON DE TEST' : isInvoice?invoiceExportStatus(status as InvoiceStatus):'BROUILLON' }}</small></div></div>
         </div>
         <h3 class="paper-title">{{ draft.title || 'Titre de la prestation' }}</h3>
@@ -411,7 +412,7 @@ label { display:grid; gap:5px; } input,select,textarea { width:100%; min-width:0
 .check { display:flex; align-items:center; } .check input { width:auto; } .hint { color:#536b81; font-size:13px; margin:5px 0 12px; }
 .preview-heading span { font-size:12px; color:#526b82; } .paper { background:#fff; border:1px solid #dce4ec; border-top:6px solid var(--accent); border-bottom:4px solid var(--accent); border-radius:3px; padding:24px; min-height:610px; display:flex; flex-direction:column; gap:15px; overflow-wrap:anywhere; box-shadow:0 8px 20px #172b4210; }
 .paper-head { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:10px; border-bottom:1px solid #dce4ec; padding-bottom:12px; }
-.paper-head h2 { margin:6px 0; font-size:19px; } .paper-head img { max-width:145px; max-height:70px; object-fit:contain; } .paper-head p,.paper p { margin:0; font-size:12px; color:#52657a; }
+.paper-head h2 { margin:6px 0; font-size:19px; } .paper-head img { display:block; margin-bottom:5px; max-width:145px; max-height:70px; object-fit:contain; } .paper-head p,.paper p { margin:0; font-size:12px; color:#52657a; }
 .document-type { background:var(--accent); color:var(--on-accent); padding:12px; border-radius:6px; display:grid; gap:3px; } .document-type strong { font-size:18px; } .document-type small { font-size:9px; letter-spacing:.5px; }
 .paper-title { font-size:19px; margin:0; } .multiline { white-space:pre-wrap; }
 .client-box { background:#f0f5f8; border-radius:6px; padding:12px; display:grid; grid-template-columns:1.4fr 1fr; gap:12px; font-size:12px; } .client-box div { display:grid; gap:3px; align-content:start; } .client-box span { overflow-wrap:anywhere; } .client-box small { color:#52657a; font-weight:700; font-size:10px; }

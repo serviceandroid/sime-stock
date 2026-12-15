@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import DocumentFooter from './DocumentFooter.vue'
+import {showDocumentName,documentSubtitle} from '../../lib/documentBrand'
 import { computed, onMounted, ref } from 'vue'
 import { emptyEntity, listEntities, readLogo, saveEntity, type AdminEntity, type EntityDraft } from '../../lib/adminEntities'
 
@@ -96,7 +97,8 @@ onMounted(load)
         <h2>Aperçu de l’identité</h2>
         <div class="paper" :style="{ borderTopColor: draft.accent_color }">
           <img v-if="draft.logo_data" :src="draft.logo_data" alt="Logo de l’entité" />
-          <h3>{{ draft.name || 'Nom de l’entité' }}</h3>
+          <h3 v-if="showDocumentName(draft,brand)">{{ draft.name || 'Nom de l’entité' }}</h3>
+          <p v-if="brand?.subtitle">{{documentSubtitle(draft.code,brand)}}</p>
           <p>{{ draft.header_text || 'Coordonnées à renseigner' }}</p>
           <div class="sample">APERÇU · DOCUMENT NON ÉMIS</div>
           <DocumentFooter :entity="draft" :brand="brand"/>

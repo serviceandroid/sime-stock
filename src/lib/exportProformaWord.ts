@@ -2,11 +2,11 @@ import {cashSheetDocument,cashSheetFields,cashSheetStatus,type CashSheet} from '
 import { zipSync, strToU8 } from 'fflate'
 import { jsPDF } from 'jspdf'
 import type { EntityDraft } from './adminEntities'
-import { type DocumentBrand } from './documentBrand'
+import { showDocumentName, documentSubtitle, type DocumentBrand } from './documentBrand'
 import {deliveryAsDocument,deliveryStatusLabel,validateDelivery,type DeliveryDraft,type DeliveryStatus} from './delivery'
 import {validateReceipt,type ReceiptDraft} from './receipt'
 import {validateInvoice,invoiceExportStatus,type InvoiceStatus} from './invoice'
-import {footerColumns,layoutFooter,footerTextLines,fitFooterText} from './documentFooter'
+import {footerColumns,layoutFooter,footerTextLines,fitFooterText,footerSeparatorColor} from './documentFooter'
 import {letterDate,letterFilename,validateLetter,type LetterDraft} from './letter'
 import { hasArticleImages, money, validateProforma, type ProformaDraft } from './proforma'
 
@@ -20,7 +20,7 @@ function para(value: string, opt: P = {}) {
   const text = value.split(/\r?\n/).map(v=>'<w:t xml:space="preserve">'+esc(v)+'</w:t>').join('<w:br/>')
   return '<w:p><w:pPr>'+(opt.keep?'<w:keepNext/>':'')+'<w:spacing w:before="'+(opt.before??0)+'" w:after="'+(opt.after??45)+'"/>'+(opt.align||opt.right?'<w:jc w:val="'+(opt.align??'right')+'"/>':'')+'</w:pPr><w:r><w:rPr>'+(opt.font?'<w:rFonts w:ascii="'+opt.font+'" w:hAnsi="'+opt.font+'"/>':'')+(opt.bold?'<w:b/>':'')+'<w:color w:val="'+(opt.color??'172B42')+'"/><w:sz w:val="'+(opt.size??19)+'"/></w:rPr>'+text+'</w:r></w:p>'
 }
-const cell = (content: string, width: number, fill?: string, span=1,footer=false,separator=false) => '<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/>'+(span>1?'<w:gridSpan w:val="'+span+'"/>':'')+(separator?'<w:tcBorders><w:right w:val="single" w:sz="4" w:color="CBD5DC"/></w:tcBorders>':'')+(fill?'<w:shd w:val="clear" w:fill="'+fill+'"/>':'')+(footer?'<w:noWrap/><w:tcMar><w:left w:w="130" w:type="dxa"/><w:right w:w="130" w:type="dxa"/></w:tcMar><w:vAlign w:val="top"/>':'<w:vAlign w:val="center"/>')+'</w:tcPr>'+content+'</w:tc>'
+const cell = (content: string, width: number, fill?: string, span=1,footer=false,separator=false) => '<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/>'+(span>1?'<w:gridSpan w:val="'+span+'"/>':'')+(separator?'<w:tcBorders><w:right w:val="single" w:sz="8" w:color="'+footerSeparatorColor.slice(1).toUpperCase()+'"/></w:tcBorders>':'')+(fill?'<w:shd w:val="clear" w:fill="'+fill+'"/>':'')+(footer?'<w:noWrap/><w:tcMar><w:left w:w="130" w:type="dxa"/><w:right w:w="130" w:type="dxa"/></w:tcMar><w:vAlign w:val="top"/>':'<w:vAlign w:val="center"/>')+'</w:tcPr>'+content+'</w:tc>'
 const row = (cells: string[], head=false) => '<w:tr><w:trPr><w:cantSplit/>'+(head?'<w:tblHeader/>':'')+'</w:trPr>'+cells.join('')+'</w:tr>'
 const table = (widths: number[], rows: string[]) => '<w:tbl><w:tblPr><w:tblW w:w="'+widths.reduce((a,b)=>a+b,0)+'" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="70" w:type="dxa"/><w:left w:w="90" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>'+widths.map(n=>'<w:gridCol w:w="'+n+'"/>').join('')+'</w:tblGrid>'+rows.join('')+'</w:tbl>'
 const relationships = (items: string[]) => xml('<Relationships xmlns="'+rel+'">'+items.join('')+'</Relationships>')
@@ -57,8 +57,8 @@ export function createProformaWord(entity: EntityDraft, draft: ProformaDraft, de
   }
   const width=10200
   const identity=(entity.logo_data?picture(entity.logo_data,60,22,headerRels):'')+
-    (entity.code==='SIME'&&entity.logo_data&&entity.name==='SIME'?'':para(entity.name,{size:28,bold:true,color:accent}))+
-    (brand?.subtitle?para(brand.subtitle,{size:17}):'')+(entity.header_text?para(entity.header_text,{size:17}):'')
+    (showDocumentName(entity,brand)?para(entity.name,{size:28,bold:true,color:accent}):'')+
+    (brand?.subtitle?para(documentSubtitle(entity.code,brand),{size:17}):'')+(entity.header_text?para(entity.header_text,{size:17}):'')
   const type=(brand?.activities??[]).map(a=>para(a+' •',{size:16,right:true,color:accent})).join('')+
     (letter?(demo?para('BROUILLON DE TEST',{size:16,right:true,color:accent}):''):para(cash?'CAISSE':delivery?'LIVRAISON':receipt?'REÇU':invoice?'FACTURE':'PRO FORMA',{bold:true,size:30,color:accent,right:true})+para(demo?'BROUILLON DE TEST':cash?cashSheetStatus(cash):delivery?deliveryStatusLabel(delivery.status):receipt?.issued?'PAIEMENT REÇU':invoice?invoiceExportStatus(invoice):'BROUILLON',{size:16,right:true,color:accent}))
   add('word/header1.xml',xml('<w:hdr'+ns+'>'+table([6800,3400],[row([cell(identity,6800),cell(type||para(''),3400)])])+para('',{after:0})+'</w:hdr>'))

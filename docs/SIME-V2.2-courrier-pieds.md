@@ -5,3 +5,7 @@
 - Les colonnes sont mesurées sur le contenu réel, le partenaire conserve une largeur compacte et centrée. Chaque ligne structurée conserve son texte entier. Les retours volontairement saisis séparent les lignes. Pour des coordonnées personnalisées exceptionnellement longues, blocs complémentaires ou message explicite au lieu d'une coupure ou d'un texte masqué. Sur les petits aperçus un défilement horizontal permet de voir la totalité.
 - Les pro forma, factures, reçus, bordereaux, fiches de caisse et courriers utilisent le même moteur de pied de page. Le catalogue public V1 et le rapport de trésorerie sans papier à en-tête ne sont pas modifiés.
 - Aucun SQL, aucun changement de permissions, ni nouvelle dépendance npm. La police DejaVu Serif régulière complète les polices existantes (licence DejaVu déjà présente).
+
+- LE SUTRA : logo en haut, sous-titre en dessous. Les logos SIME et LE SUTRA portent déjà le nom : il est masqué par défaut, peut être affiché par une option et reste visible si le logo est retiré. Le modèle permanent peut mémoriser ce choix. Séparateurs de pied de page en trait plein plus contrasté dans les aperçus, PDF et Word.
+
+- Le sous-titre standard de LE SUTRA est présenté sur deux lignes équilibrées, coupées avant « équipements », dans les aperçus et les exports PDF et Word. Le sous-titre enregistré et les autres textes personnalisés ne sont pas modifiés.
